@@ -55,6 +55,10 @@ import {
   type PopoverAnchor,
 } from "@/ui";
 import { openVisualizer } from "@/features/viz/openVisualizer";
+import { LikeButton } from "@/features/player/LikeButton";
+import { hasOptimisticPlay, togglePlaybackOptimistic, useShownPlaying } from "@/features/player/optimisticPlay";
+import { Reveal } from "@/ui/motion";
+import { DesktopSignal } from "./DesktopSignal";
 import { DjButton } from "./DjButton";
 import { Waveform } from "@/features/viz/Waveform";
 import { PlayerSettingsPopover } from "@/features/player/settingsSheet";
@@ -232,7 +236,7 @@ export const DesktopTransportBar = ({
   onToggleTenant,
   onTogglePanel,
 }: DesktopTransportBarProps) => {
-  const { tokens } = useTheme();
+  const { tokens, scheme } = useTheme();
   const t = useT();
   const router = useRouter();
   useShellSlotsVersion();
@@ -262,7 +266,7 @@ export const DesktopTransportBar = ({
   const openPlaybackSettings = (): void =>
     anchorAbove(playbackSettingsButton.current, setPlaybackSettingsAnchor);
   const openMore = (): void => anchorAbove(moreButton.current, setMoreAnchor);
-  const playing = usePlaybackView((v) => v.playing);
+  const playing = useShownPlaying();
   const buffering = usePlaybackView((v) => v.buffering);
   const shuffle = usePlaybackView((v) => v.shuffle);
   const loopMode = usePlaybackView((v) => v.loopMode);
@@ -325,7 +329,7 @@ export const DesktopTransportBar = ({
       {/* Left: what is playing. Empty surface (never a collapsed bar) when
           nothing is loaded, so the grid row keeps its height. */}
       <View
-        style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 14, minWidth: 0 }}
+        style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: tier === "tight" ? 6 : 12, minWidth: 0 }}
       >
         {song ? (
           <>
@@ -353,7 +357,7 @@ export const DesktopTransportBar = ({
                 />
               </Pressable>
             )}
-            <View style={{ flexShrink: 1, minWidth: 0 }}>
+            <Reveal key={song.id} distance={9} duration={310} style={{ flexShrink: 1, minWidth: 0 }}>
               <Text
                 style={{ color: tokens.foreground, fontSize: 15, fontWeight: "600" }}
                 numberOfLines={1}
@@ -374,14 +378,13 @@ export const DesktopTransportBar = ({
                   {artistsLine}
                 </Text>
               ) : null}
-            </View>
-            <GhostIconButton
-              icon="heart"
-              active={liked}
-              filled={liked}
-              size={16}
-              style={SIDE_BUTTON}
-              accessibilityLabel={liked ? t(`${BB}.unlike`) : t(`${BB}.like`)}
+            </Reveal>
+            <DesktopSignal playing={playing} dark={scheme === "dark"} />
+            <LikeButton
+              compact
+              size={17}
+              liked={liked}
+              disabled={toggleLike.isPending}
               onPress={() => toggleLike.mutate({ songId: song.id, liked })}
             />
           </>
@@ -420,10 +423,10 @@ export const DesktopTransportBar = ({
           />
           <PlayFab
             playing={playing}
-            loading={buffering}
+            loading={buffering && !hasOptimisticPlay()}
             size={36}
             accessibilityLabel={playing ? t(`${BB}.pause`) : t(`${BB}.play`)}
-            onPress={() => getTransport().toggle()}
+            onPress={togglePlaybackOptimistic}
           />
           <GhostIconButton
             icon="skip-forward"
