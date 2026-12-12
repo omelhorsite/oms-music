@@ -33,6 +33,7 @@ import { useSearchPlaylists } from "@/api/queries/playlists";
 import { useSearchAlbums, useSearchSongs } from "@/api/queries/songs";
 import { useSearchPlayback } from "@/features/search/playback";
 import { SuggestionRow } from "@/features/search";
+import SourceSearch from "@/features/search/SourceSearch";
 import {
   albumHitRoute,
   buildSuggestions,
@@ -329,6 +330,7 @@ export const TopBarSearch = () => {
           ]}
         >
           <ScrollView bounces={false} keyboardShouldPersistTaps="handled">
+            <SourceSearch term={text} compact />
             {suggestions.map((suggestion, index) => (
               <View
                 key={`${suggestion.kind}:${index}`}

@@ -1,0 +1,54 @@
+default_platform(:ios)
+
+platform :ios do
+  desc "Confirma o acesso individual e publica o arquivo assinado do OMS Music"
+  lane :publish do
+    bundle = "pt.omelhorsite.music"
+    version = JSON.parse(File.read("../package.json")).fetch("version")
+    number = ENV.fetch("OMS_IOS_BUILD_NUMBER")
+    api = app_store_connect_api_key(
+      key_id: ENV.fetch("MUSIC_ASC_KEY_ID"),
+      key_content: ENV.fetch("MUSIC_ASC_KEY_B64"),
+      is_key_content_base64: true, in_house: false
+    )
+    # Individual API keys use sub=user. A team issuer is never passed here.
+    apps = Spaceship::ConnectAPI::App.all
+    UI.user_error!("A chave Apple tem de dar acesso apenas ao OMS Music") unless
+      apps.size == 1 && apps.first.bundle_id == bundle && apps.first.id.to_s == "6830412208"
+    app = apps.first
+    versions = app.get_app_store_versions(filter: { platform: "IOS" })
+    current = versions.find { |v| v.version_string == version }
+    closed = %w[READY_FOR_DISTRIBUTION READY_FOR_SALE PROCESSING_FOR_DISTRIBUTION PENDING_DEVELOPER_RELEASE]
+    if current && closed.include?(current.app_store_state)
+      UI.user_error!("A Apple já fechou a versão #{version}. Sobe a versão antes de enviar.")
+    end
+
+    upload_to_testflight(
+      api_key: api, app_identifier: bundle, ipa: ENV.fetch("MUSIC_IPA"),
+      skip_waiting_for_build_processing: false, distribute_external: false,
+      wait_processing_timeout_duration: 1800
+    )
+    builds = Spaceship::ConnectAPI::Build.all(app_id: app.id, version: version, platform: "IOS",
+      build_number: number, processing_states: "VALID")
+    UI.user_error!("A Apple não validou a build pedida") unless builds.size == 1 && !builds.first.expired
+    UI.success("TestFlight #{version} (#{number}) validado")
+
+    if ENV["SUBMIT_APP_STORE"] == "true" && current && %w[WAITING_FOR_REVIEW IN_REVIEW].include?(current.app_store_state)
+      UI.success("A versão já está em revisão. Mantida a submissão anterior.")
+    elsif ENV["SUBMIT_APP_STORE"] == "true"
+      editable = %w[PREPARE_FOR_SUBMISSION DEVELOPER_REJECTED REJECTED METADATA_REJECTED]
+      UI.user_error!("Já há outra versão em preparação") if versions.any? { |v| editable.include?(v.app_store_state) && v.version_string != version }
+      UI.user_error!("A versão já está em revisão ou fechada") if current && !editable.include?(current.app_store_state)
+      notes = JSON.parse(File.read("../store/release-notes.json")).fetch(version)
+      upload_to_app_store(
+        api_key: api, app_identifier: bundle, app_version: version, build_number: number,
+        skip_binary_upload: true, skip_screenshots: true, force: true, reject_if_possible: false,
+        release_notes: notes, submit_for_review: true, automatic_release: true,
+        precheck_include_in_app_purchases: false
+      )
+      submitted = app.get_app_store_versions(filter: { platform: "IOS" }).find { |v| v.version_string == version }
+      states = %w[WAITING_FOR_REVIEW IN_REVIEW READY_FOR_DISTRIBUTION READY_FOR_SALE PROCESSING_FOR_DISTRIBUTION]
+      UI.user_error!("Não foi possível confirmar a submissão na Apple") unless submitted && states.include?(submitted.app_store_state)
+    end
+  end
+end

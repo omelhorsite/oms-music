@@ -40,6 +40,7 @@ import { artistRadioRoute } from "@/lib/routes";
 import { usePlaybackView } from "@/remote/mirror";
 import { withAlpha } from "@/theme/contrast";
 import { useTheme } from "@/theme/provider";
+import SourceSearch from "@/features/search/SourceSearch";
 import {
   ActionBar,
   CollectionDownloadProgress,
@@ -336,6 +337,7 @@ export default function ArtistScreen() {
         }
       />
 
+      <SourceSearch term={artistName} />
       {topSongs.length > 0 ? (
         <Section title={t("components.music.ArtistView.popular")} first>
           <View style={{ marginHorizontal: Math.max(0, gutter - 12) }}>

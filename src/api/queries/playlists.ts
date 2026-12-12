@@ -16,7 +16,9 @@ import { useSearchPages } from "./searchPages";
 import type { PlaylistId, SongId } from "@/domain/ids";
 import type { Playlist } from "@/domain/playlist";
 import { forgetRecentCollection, getRecentCollections } from "@/lib/recentCollections";
+import { onAccountChange } from "@/lib/accountScope";
 import { queryClient } from "../queryClient";
+import { editPlaylistLists, playlistPreview } from "./playlistCache";
 
 /**
  * A biblioteca de playlists. Sem `limit` é a lista INTEIRA (percorrida a 500
@@ -24,19 +26,20 @@ import { queryClient } from "../queryClient";
  * `order: null` mantém a ordem base do servidor, como o cliente antigo.
  */
 export const listPlaylists = async (opts: { limit?: number } = {}): Promise<Playlist[]> => {
+  const account = accountVersion;
   const limit = opts.limit;
   if (limit !== undefined) {
     const first = (await oms().music.playlists.list({ page: 1, pageSize: limit, order: null }))
       .items as Playlist[];
     // Fewer than asked: that is the whole library.
-    if (first.length < limit) void checkRecentPlaylists(first);
+    if (first.length < limit && account === accountVersion) void checkRecentPlaylists(first);
     return first;
   }
   const all = (await collect(
     await oms().music.playlists.list({ pageSize: FULL_PAGE, order: null }),
     WHOLE_LIST_LIMIT,
   )) as Playlist[];
-  void checkRecentPlaylists(all);
+  if (account === accountVersion) void checkRecentPlaylists(all);
   return all;
 };
 
@@ -48,9 +51,16 @@ export const listPlaylists = async (opts: { limit?: number } = {}): Promise<Play
  */
 const RECENT_CHECK_MS = 5 * 60 * 1000;
 const recentChecks = new Map<string, number>();
+let accountVersion = 0;
+onAccountChange(() => {
+  accountVersion++;
+  recentChecks.clear();
+});
 const checkRecentPlaylists = async (library: readonly Playlist[]): Promise<void> => {
+  const account = accountVersion;
   const now = Date.now();
   for (const entry of getRecentCollections()) {
+    if (account !== accountVersion) return;
     if (entry.kind !== "playlist" || library.some((p) => String(p.id) === entry.key)) continue;
     if (now - (recentChecks.get(entry.key) ?? 0) < RECENT_CHECK_MS) continue;
     recentChecks.set(entry.key, now);
@@ -61,19 +71,18 @@ const checkRecentPlaylists = async (library: readonly Playlist[]): Promise<void>
 /** Takes a deleted playlist out of every list and of the Home quick grid. */
 const dropPlaylist = (id: PlaylistId): void => {
   forgetRecentCollection("playlist", String(id));
-  for (const [key, list] of queryClient.getQueriesData<Playlist[]>({
-    queryKey: [...keys.playlists.all, "list"],
-  })) {
-    if (list?.some((p) => p.id === id)) queryClient.setQueryData(key, list.filter((p) => p.id !== id));
-  }
+  editPlaylistLists(queryClient, id);
+  queryClient.removeQueries({ queryKey: keys.playlists.detail(id), type: "inactive" });
+  queryClient.removeQueries({ queryKey: keys.playlistSongs(id), type: "inactive" });
 };
 
 /** A 404 is the server saying it is gone: it must not linger anywhere here. */
 export const getPlaylist = async (id: PlaylistId): Promise<Playlist> => {
+  const account = accountVersion;
   try {
     return (await oms().music.playlists.get(id)) as Playlist;
   } catch (error) {
-    if (isApiError(error) && error.status === 404) dropPlaylist(id);
+    if (account === accountVersion && isApiError(error) && error.status === 404) dropPlaylist(id);
     throw error;
   }
 };
@@ -96,10 +105,7 @@ export const usePlaylists = (opts: { limit?: number; enabled?: boolean } = {}) =
     enabled: authReady && (opts.enabled ?? true),
     // The Home rail and the whole list share rows: whichever is already here
     // paints while a slow server answers the other.
-    placeholderData: () =>
-      opts.limit === undefined
-        ? undefined
-        : queryClient.getQueryData<Playlist[]>(playlistsListKey())?.slice(0, opts.limit),
+    placeholderData: () => playlistPreview(queryClient, opts.limit),
   });
 };
 
@@ -118,9 +124,10 @@ export const useSearchPlaylists = (term: string, enabled = true) => {
 export const usePlaylist = (id: PlaylistId | null) => {
   const authReady = useAuthReady();
   const key = id != null ? keys.playlists.detail(id) : ["playlists", "detail", "none"];
-  return useQuery({
+  return useQuery<Playlist>({
     queryKey: key,
     queryFn: guardedQueryFn(key, () => getPlaylistWithFallback(id as PlaylistId)),
+    placeholderData: () => id == null ? undefined : playlistPreview(queryClient)?.find((p) => p.id === id),
     networkMode: "always",
     enabled: authReady && id != null,
   });
@@ -156,27 +163,17 @@ export const useUpdatePlaylist = () => {
       const detailKey = keys.playlists.detail(id);
       const previousDetail = qc.getQueryData<Playlist>(detailKey);
       if (previousDetail) qc.setQueryData(detailKey, { ...previousDetail, ...patch });
-      const previousLists = qc.getQueriesData<Playlist[]>({
-        queryKey: [...keys.playlists.all, "list"],
-      });
-      for (const [key, list] of previousLists) {
-        if (!list) continue;
-        qc.setQueryData(
-          key,
-          list.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-        );
-      }
-      return { previousDetail, previousLists };
+      return { previousDetail, undo: editPlaylistLists(qc, id, patch), account: accountVersion };
     },
     onError: (_error, { id }, context) => {
-      if (context?.previousDetail) {
+      if (context?.account !== accountVersion) return;
+      if (context.previousDetail) {
         qc.setQueryData(keys.playlists.detail(id), context.previousDetail);
       }
-      for (const [key, list] of context?.previousLists ?? []) {
-        qc.setQueryData(key, list);
-      }
+      context.undo();
     },
-    onSuccess: (playlist) => {
+    onSuccess: (playlist, _variables, context) => {
+      if (context?.account !== accountVersion) return;
       qc.setQueryData(keys.playlists.detail(playlist.id), playlist);
     },
     onSettled: () => {
@@ -196,26 +193,16 @@ export const useDeletePlaylist = () => {
         // Already gone (deleted elsewhere): that is the outcome asked for.
         if (!isApiError(error) || error.status !== 404) throw error;
       }
-      forgetRecentCollection("playlist", String(id));
     },
     onMutate: async (id) => {
       await qc.cancelQueries({ queryKey: keys.playlists.all });
-      const previousLists = qc.getQueriesData<Playlist[]>({
-        queryKey: [...keys.playlists.all, "list"],
-      });
-      for (const [key, list] of previousLists) {
-        if (!list) continue;
-        qc.setQueryData(
-          key,
-          list.filter((p) => p.id !== id),
-        );
-      }
-      return { previousLists };
+      return { undo: editPlaylistLists(qc, id), account: accountVersion };
+    },
+    onSuccess: (_data, id, context) => {
+      if (context?.account === accountVersion) dropPlaylist(id);
     },
     onError: (_error, _id, context) => {
-      for (const [key, list] of context?.previousLists ?? []) {
-        qc.setQueryData(key, list);
-      }
+      context?.undo();
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: keys.playlists.all });

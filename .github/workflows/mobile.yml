@@ -1,0 +1,235 @@
+name: OMS Music Mobile
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Lojas a executar
+        type: choice
+        options: [all, play, ios]
+        default: all
+      submit:
+        description: Submeter também à App Store para publicação automática
+        type: boolean
+        default: false
+  schedule:
+    # First run after the upload-key reset. No store credentials in this job.
+    - cron: '17 22 14 12 *'
+
+permissions:
+  contents: read
+
+jobs:
+  activate-play:
+    if: github.event_name == 'schedule' && github.repository == 'omelhorsite/oms-music'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Retomar os envios após a ativação da chave
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(date -u +%Y)" = 2026 ]; then
+            gh workflow run mobile.yml --repo "$GITHUB_REPOSITORY" --ref master -f target=play
+          fi
+
+  verify:
+    if: github.event_name != 'schedule' && github.ref == 'refs/heads/master' && github.repository == 'omelhorsite/oms-music'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      submit: ${{ steps.release.outputs.submit }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run test
+      - name: Verificar o pacote de iOS
+        run: bash scripts/mobile/check-ios.sh
+        env:
+          OMS_PAID_TEAM: '1'
+      - id: release
+        env:
+          BEFORE: ${{ github.event.before }}
+          REQUESTED: ${{ inputs.submit }}
+        run: |
+          version="$(bun -p 'require("./package.json").version')"
+          submit=false
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            old="$(git show "$BEFORE:package.json" | jq -er .version)"
+            if [ "$version" != "$old" ]; then submit=true; fi
+          fi
+          if [ "$version" = 2.1.4 ] || [ "$REQUESTED" = true ]; then submit=true; fi
+          if [ "$submit" = true ]; then
+            jq -e --arg v "$version" '.[$v] | [."en-US", ."pt-PT"] | all(type == "string" and length > 0)' store/release-notes.json
+          fi
+          echo "submit=$submit" >> "$GITHUB_OUTPUT"
+
+  build-play:
+    needs: verify
+    if: inputs.target != 'ios'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    outputs:
+      code: ${{ steps.build.outputs.code }}
+    env:
+      STORE: play
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - id: build
+        env:
+          OMS_UNSIGNED_PLAY: '1'
+        run: |
+          export WORK="$RUNNER_TEMP/checkout" OUT="$RUNNER_TEMP/bundle"
+          export VERSION_CODE="$(($(date +%s) / 60))"
+          bash scripts/android-apk.sh
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-play-${{ steps.build.outputs.code }}
+          path: ${{ runner.temp }}/bundle/*.aab
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  play:
+    needs: build-play
+    if: inputs.target != 'ios'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: music-play
+    concurrency: music-play
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION_CODE: ${{ needs.build-play.outputs.code }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-play-${{ env.VERSION_CODE }}
+          path: ${{ runner.temp }}/bundle
+      - name: Preparar a chave de upload
+        env:
+          KEY: ${{ secrets.MUSIC_UPLOAD_KEY_B64 }}
+          PASS: ${{ secrets.MUSIC_UPLOAD_PASSWORD }}
+        run: |
+          umask 077
+          printf %s "${KEY:?}" | base64 --decode > "$RUNNER_TEMP/upload.p12"
+          printf %s "${PASS:?}" > "$RUNNER_TEMP/upload.pass"
+          {
+            echo "OMS_ANDROID_KEYS=$RUNNER_TEMP/upload.p12"
+            echo "OMS_ANDROID_PASS_FILE=$RUNNER_TEMP/upload.pass"
+            echo "OUT=$RUNNER_TEMP/bundle"
+          } >> "$GITHUB_ENV"
+      - run: bash scripts/mobile/sign-play.sh "$OUT/oms-music-play-$VERSION_CODE.aab"
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/upload.p12" "$RUNNER_TEMP/upload.pass"
+      - run: bash scripts/mobile/current.sh
+      - id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: projects/142421436688/locations/global/workloadIdentityPools/oms-music-play/providers/github-actions
+          service_account: oms-music-play-ci@o-melhor-site.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Google Play · testes fechados
+        env:
+          PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          if [ "$(date +%s)" -lt "$(date -u -d '2026-12-14 22:00:00 UTC' +%s)" ]; then
+            bun scripts/mobile/play.mjs --check
+            echo '::warning::A chave só fica ativa em 14/12/2026 às 22h UTC. AAB verificado sem publicação.'
+          else
+            bun scripts/mobile/play.mjs --publish
+          fi
+
+  ios:
+    needs: verify
+    if: inputs.target != 'play'
+    environment: music-ios
+    concurrency: music-ios
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      OMS_PAID_TEAM: '1'
+      BUNDLE_GEMFILE: ${{ github.workspace }}/scripts/mobile/Gemfile
+      FASTLANE_OPT_OUT: '1'
+      FASTLANE_SKIP_UPDATE_CHECK: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
+        with:
+          ruby-version: '3.4'
+          bundler-cache: true
+      - name: Preparar projeto iOS
+        run: |
+          bun install --frozen-lockfile
+          bun viz/tools/registry.ts
+          export OMS_IOS_BUILD_NUMBER="$(bun scripts/ios-build-number.js)"
+          echo "OMS_IOS_BUILD_NUMBER=$OMS_IOS_BUILD_NUMBER" >> "$GITHUB_ENV"
+          bunx expo prebuild -p ios --no-install
+          (cd ios && bundle exec pod install)
+      - id: signing
+        name: Assinar para distribuição
+        env:
+          MUSIC_PROFILE_B64: ${{ secrets.MUSIC_PROFILE_B64 }}
+          MUSIC_P12_B64: ${{ secrets.MUSIC_P12_B64 }}
+          MUSIC_P12_PASSWORD: ${{ secrets.MUSIC_P12_PASSWORD }}
+        run: |
+          if [ -z "$MUSIC_PROFILE_B64" ] && [ -z "$MUSIC_P12_B64" ] && [ -z "$MUSIC_P12_PASSWORD" ]; then
+            echo '::warning::Falta configurar a assinatura exclusiva do Music. Sem envio para a Apple.'
+            echo 'Apple pendente de credenciais. A versão não foi publicada.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          bash scripts/mobile/ios.sh
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - if: steps.signing.outputs.signed == 'true'
+        name: TestFlight e submissão de lançamentos para revisão
+        env:
+          MUSIC_ASC_KEY_B64: ${{ secrets.MUSIC_ASC_KEY_B64 }}
+          MUSIC_ASC_KEY_ID: ${{ secrets.MUSIC_ASC_KEY_ID }}
+          SUBMIT_APP_STORE: ${{ needs.verify.outputs.submit }}
+        run: |
+          bash scripts/mobile/current.sh
+          if [ -z "$MUSIC_ASC_KEY_ID" ] && [ -z "$MUSIC_ASC_KEY_B64" ]; then
+            echo '::warning::Falta a chave individual do App Store Connect. O arquivo assinado não foi enviado.'
+            echo 'Apple pendente da chave individual. Sem publicação.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          bundle exec fastlane ios publish

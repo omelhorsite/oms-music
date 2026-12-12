@@ -3,6 +3,7 @@ import { Image, Pressable, RefreshControl, ScrollView, Text, View } from "react-
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMixes } from "@/api/queries/mixes";
+import { momentSummary } from "@/api/queries/mixesMoment";
 import { useRecentAlbums, useTopArtists } from "@/api/queries/playEvents";
 import { usePlaylists } from "@/api/queries/playlists";
 import { useRandomAlbums } from "@/api/queries/songs";
@@ -184,7 +185,8 @@ export default function HomeScreen() {
   const playlists = useMemo(() => playlistsQuery.data ?? [], [playlistsQuery.data]);
   const recommendations = recommendationsQuery.data ?? [];
   const topArtists = topArtistsQuery.data ?? [];
-  const mixes = mixesQuery.data ?? [];
+  const hasSongs = recentAlbums.length + recommendations.length + topArtists.length > 0;
+  const mixes = hasSongs ? [momentSummary, ...(mixesQuery.data ?? [])] : mixesQuery.data ?? [];
 
   // ----- grelha rápida: Gostadas + o que foi MESMO ouvido por último -------
   // Duas fontes: o registo LOCAL das colecções de onde se começou a tocar

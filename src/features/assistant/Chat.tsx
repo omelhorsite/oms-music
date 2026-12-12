@@ -57,6 +57,8 @@ import { MusicSignal } from "@/ui/MusicSignal";
 import { ArtworkImage, Icon, Skeleton } from "@/ui";
 import { Reveal } from "@/ui/motion";
 import { ListRow, PageHeader, PageState, pageType, TextButton, useGutter, WaitHint } from "@/ui/page";
+import { SupportChat, TicketLink } from "./SupportChat";
+import { ticketReceipt } from "./tickets";
 
 const A = "components.music.Assistant";
 /** Quantas musicas o cartao mostra antes de contar as que faltam. */
@@ -66,6 +68,7 @@ interface Bubble {
   role: "user" | "assistant";
   content: string;
   playlist?: AssistantAnswer["playlist"];
+  ticket?: AssistantAnswer["ticket"];
   /**
    * As musicas que ESTA resposta pos a tocar ou na fila. O assistente
    * escrevia-as no texto (e chegou a copiar a ficha interna com ids e
@@ -127,6 +130,7 @@ export const ChatBody = ({
     (chat?.messages ?? []).map((m) => ({ role: m.role, content: m.content })),
   );
   const [input, setInput] = useState("");
+  const [support, setSupport] = useState(false);
   const [pending, setPending] = useState(false);
   // O que o servidor diz enquanto trabalha ("A procurar na biblioteca…").
   const [progress, setProgress] = useState<string | null>(null);
@@ -163,6 +167,7 @@ export const ChatBody = ({
               role: "assistant",
               content: answer.reply,
               playlist: answer.playlist,
+              ticket: ticketReceipt(answer.ticket),
               songs: songsOf(answer),
               confirm: answer.confirm,
               undoable: (answer.undo?.snapshot_ids.length ?? 0) > 0,
@@ -237,6 +242,8 @@ export const ChatBody = ({
   const newChat = onNewChat ?? (() => router.push(assistantChatRoute("new")));
   const canSend = !pending && input.trim().length > 0;
 
+  if (support) return <SupportChat onClose={() => setSupport(false)} />;
+
   return (
     <View style={{ flex: 1, backgroundColor: tokens.background }}>
       <ScrollView
@@ -257,10 +264,16 @@ export const ChatBody = ({
                 title={suggestion}
                 chevron
                 order={i}
-                last={i === suggestions.length - 1}
                 onPress={() => send(suggestion)}
               />
             ))}
+            <ListRow
+              title={t(`${A}.support`)}
+              meta={t(`${A}.supportHint`)}
+              chevron
+              last
+              onPress={() => setSupport(true)}
+            />
           </View>
         ) : null}
 
@@ -360,6 +373,7 @@ export const ChatBody = ({
                       <Icon name="chevron-right" size={18} color={tokens.mutedForeground} />
                     </Pressable>
                   ) : null}
+                  {bubble.ticket ? <TicketLink ticket={bubble.ticket} /> : null}
                   {bubble.confirm ? (
                     <View style={{ flexDirection: "row", gap: 16 }}>
                       <TextButton

@@ -105,6 +105,7 @@ import {
   type TopResult,
 } from "./results";
 import { useSearchPlayback } from "./playback";
+import SourceSearch from "./SourceSearch";
 import { useDebounced } from "./useDebounced";
 
 const FILTERS: SearchFilter[] = [
@@ -1103,6 +1104,7 @@ export default function SearchScreen() {
       <TabHeader title={t("native.shell.tabSearch")} />
       {/* No computador o campo é o da barra de cima; um segundo aqui era duplicado. */}
       {searchField}
+      <SourceSearch term={desktopShell ? term : input} />
       {body}
     </ScrollView>
   );

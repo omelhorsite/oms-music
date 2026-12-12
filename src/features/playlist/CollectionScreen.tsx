@@ -52,6 +52,7 @@ import {
 import { HeroPlaceholder } from "@/ui/Hero";
 import { ListSkeleton } from "@/ui/page";
 import { useContentBottomPadding } from "@/features/shell/metrics";
+import SourceSearch from "@/features/search/SourceSearch";
 import { reportListGeometry, setPrefetchCollection } from "@/prefetch/driver";
 import { toPrefetchSong } from "@/prefetch/types";
 import { toSongKey } from "@/domain/ids";
@@ -524,6 +525,9 @@ export const CollectionScreen = ({
         menuItems={menuItems}
         secondarySlot={viewModeSlot}
       />
+      {recentEntry?.kind === "album" || (recentEntry?.kind === "playlist" && !recentEntry.heart) ? (
+        <SourceSearch term={kind === "album" && owner?.onPress ? `${owner.name} ${title}` : title} />
+      ) : null}
       {failed || (hasMore && isError) ? (
         <Pressable
           accessibilityRole="button"

@@ -18,7 +18,7 @@
 # Passos: clone -> bun install -> verificação "nada de importar de fora"
 # (docs/app-store.md) -> expo prebuild -p android -> gradle assembleRelease
 # (arm64-v8a; ABIS= para mais) -> assinado com a chave de ~/.appstoreconnect/android.
-# versionCode = data e hora (AAMMDDHH, cabe no inteiro do Android); versionName
+# versionCode = minutos Unix (acima dos AAMMDDHH antigos); versionName
 # = "version" do package.json (a mesma do iOS e do desktop). Ver docs/android.md.
 set -euo pipefail
 
@@ -29,10 +29,8 @@ SLUG="oms-music"
 export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
-KEYS="${OMS_ANDROID_KEYS:-$HOME/.appstoreconnect/android/keystore.env}"
-[ -f "$KEYS" ] || { echo "falta $KEYS (chave de assinatura, docs/android.md)" >&2; exit 1; }
-set -a; . "$KEYS"; set +a
-VERSION_CODE="${VERSION_CODE:-$(date +%y%m%d%H)}"
+VERSION_CODE="${VERSION_CODE:-$(($(date +%s) / 60))}"
+[[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]] && (( VERSION_CODE <= 2100000000 )) || exit 1
 # app.config.js lê-o: vai para o build.gradle e para o expo-constants.
 export OMS_ANDROID_VERSION_CODE="$VERSION_CODE"
 # Só arm64-v8a: o armeabi-v7a (telemóveis de 32 bits) quase duplica o APK
@@ -57,6 +55,7 @@ git clone -q --no-checkout "$REPO" "$WORK"
 git -C "$WORK" checkout -q "$REV"
 cd "$WORK"
 bun install --frozen-lockfile >/dev/null
+bun viz/tools/registry.ts
 VERSION_NAME="$(bun -e 'console.log(require("./package.json").version)')"
 
 if [ "${SKIP_STORE_CHECK:-0}" != "1" ]; then
@@ -80,6 +79,13 @@ rm -f android/gradle.properties.bak
 # Assinatura de release (a chave nunca entra no repo nem no log).
 GRADLE=android/app/build.gradle
 grep -q "versionCode $VERSION_CODE" "$GRADLE" || { echo "o prebuild não pôs o versionCode $VERSION_CODE" >&2; exit 1; }
+if [ "$STORE" = play ]; then
+  # The Play signing key never enters Gradle. Sign the verified bundle separately.
+  echo 'android.buildTypes.release.signingConfig = null' >> "$GRADLE"
+else
+  KEYS="${OMS_ANDROID_KEYS:-$HOME/.appstoreconnect/android/keystore.env}"
+  [ -f "$KEYS" ] || { echo "falta $KEYS (chave de assinatura, docs/android.md)" >&2; exit 1; }
+  set -a; . "$KEYS"; set +a
 cat >> "$GRADLE" <<'GRADLE'
 
 // scripts/android-apk.sh: assinatura de release com a chave do dono.
@@ -100,17 +106,17 @@ android {
 }
 GRADLE
 
+fi
 TASK=assembleRelease
 [ "$STORE" = "play" ] && TASK=bundleRelease
 echo "» gradle $TASK (versionCode $VERSION_CODE, $VERSION_NAME, $ABIS)"
 mkdir -p "$WORK/build"
-(cd android && ./gradlew --no-daemon -q "$TASK" -PreactNativeArchitectures="$ABIS" \
+(cd android && ./gradlew --no-daemon --max-workers=3 -q "$TASK" -PreactNativeArchitectures="$ABIS" \
   > "$WORK/build/gradle.log" 2>&1) \
   || { grep -E "error|FAILURE|What went wrong" -A3 "$WORK/build/gradle.log" | head -40; echo "o gradle falhou ($WORK/build/gradle.log)" >&2; exit 1; }
 
 if [ "$STORE" = "play" ]; then
   AAB="android/app/build/outputs/bundle/release/app-release.aab"
-  jarsigner -verify "$AAB" 2>&1 | grep -q "jar verified" || { echo "o AAB não está assinado" >&2; exit 1; }
   # O manifest final (o que vai dentro do AAB, depois de juntar as bibliotecas).
   MANIFEST="$(find android/app/build/intermediates/bundle_manifest -path "*release*" -name AndroidManifest.xml | head -1)"
   [ -n "$MANIFEST" ] || { echo "não encontrei o manifest final" >&2; exit 1; }
@@ -124,9 +130,14 @@ if [ "$STORE" = "play" ]; then
   mkdir -p "$OUT"
   FINAL="$OUT/oms-music-play-$VERSION_CODE.aab"
   cp "$AAB" "$FINAL"
+  if [ "${OMS_UNSIGNED_PLAY:-0}" = 1 ]; then
+    echo "» AAB sem assinatura para o job de publicação"
+  else
+    bash scripts/mobile/sign-play.sh "$FINAL"
+  fi
   echo "$PERMS" > "$OUT/oms-music-play-$VERSION_CODE.permissions.txt"
   echo "» permissões do manifest final:"; echo "$PERMS" | sed 's/^/    /'
-  echo "» feito: $FINAL ($(( $(stat -f %z "$FINAL") / 1048576 )) MB, versionCode $VERSION_CODE, $VERSION_NAME)"
+  echo "» feito: $FINAL ($(( $(wc -c < "$FINAL") / 1048576 )) MB, versionCode $VERSION_CODE, $VERSION_NAME)"
   exit 0
 fi
 
@@ -137,7 +148,7 @@ mkdir -p "$OUT"
 FINAL="$OUT/oms-music-$VERSION_CODE.apk"
 cp "$APK" "$FINAL"
 cp "$APK" "$OUT/oms-music.apk"
-SIZE="$(stat -f %z "$FINAL")"
+SIZE="$(wc -c < "$FINAL" | tr -d ' ')"
 SHA="$(shasum -a 256 "$FINAL" | cut -d' ' -f1)"
 echo "» feito: $FINAL ($((SIZE / 1048576)) MB)"
 
