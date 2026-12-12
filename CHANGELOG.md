@@ -6,6 +6,8 @@ O que entra vai para "Por lançar"; o bump dá-lhe o número.
 
 ## Por lançar
 
+## 2.1.4 (2026-12-12)
+
 - O Início tem um disco em destaque, atalhos que podes fixar e acesso ao histórico. A capa de Músicas Gostadas ganhou um coração amarelo preenchido.
 - No iPhone, o leitor abre como página e podes voltar com o gesto da margem. A fila separa as faixas já ouvidas das próximas e permite desfazer remoções.
 - As barras do leitor juntam-se ao pausar. Há novas animações ao mudar de faixa, guardar uma música e trocar o disco em destaque.
