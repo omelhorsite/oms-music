@@ -28,7 +28,7 @@ export const LikedArtwork = ({ size, borderRadius = RADIUS, style }: LikedArtwor
         style,
       ]}
     >
-      <Icon name="heart" size={size * 0.48} color={BRAND_LOGO} />
+      <Icon name="heart" size={size * 0.48} color={BRAND_LOGO} filled />
     </View>
   );
 };
