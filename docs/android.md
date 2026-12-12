@@ -19,7 +19,7 @@ ABIS=arm64-v8a,armeabi-v7a bun run android:apk   # também telemóveis de 32 bit
 no bundle; as duas `youtube` são nomes de ícones do Material e ficam de fora),
 `expo prebuild -p android`, `gradle assembleRelease`, assinatura.
 
-- **versionCode** = data e hora `AAMMDDHH` (o Android quer um inteiro que só
+- **versionCode** = minutos desde a época Unix (o Android quer um inteiro que só
   sobe; o `2` do `app.json` fica para quem compilar à mão). Passa pelo
   `app.config.js` (`OMS_ANDROID_VERSION_CODE`), por isso também chega ao
   `expo-constants`, que é onde a app o lê. **versionName** = `version` do
@@ -86,8 +86,8 @@ STORE=play bun run android:apk      # AAB assinado do HEAD, para a Play Console
 ```
 
 O mesmo `scripts/android-apk.sh`, com as mesmas regras (cópia limpa do HEAD,
-a verificação "nada de importar de fora" no bundle, versionCode `AAMMDDHH`,
-versionName do `package.json`, a mesma chave). O que muda:
+a verificação "nada de importar de fora" no bundle, versionCode em minutos Unix,
+versionName do `package.json`). O que muda:
 
 - `gradle bundleRelease` em vez de `assembleRelease`: sai um **AAB**
   (`~/Documents/oms/builds/android/oms-music-play-<versionCode>.aab`) com
@@ -128,13 +128,10 @@ final: `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`,
 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (porquê de cada uma:
 `store/play/console.md`). Sem `AD_ID`.
 
-**Chave**: a Play guarda a chave da app (Play App Signing). Para que quem
-tem o APK do site possa passar a actualizar pela loja sem apagar a app, na
-primeira subida escolher **usar a nossa chave** (a `oms` acima, exportada
-com a ferramenta PEPK que a consola dá) em vez de deixar a Google gerar
-outra. Se a Google gerar a dela, a `oms` passa a ser só a chave de upload e
-as duas instalações não se misturam (a do site tem de ser apagada antes de
-instalar a da loja).
+A Play guarda a chave de assinatura das instalações. O AAB usa a chave
+de envio exclusiva `music-upload`. Para compilar localmente, o script lê
+`play-upload.p12` e `play-upload.pass` em `~/.config/oms-music-publish/`.
+A [CI móvel](mobile-ci.md) publica apenas na faixa de testes fechados.
 
 **Ficha da loja**: `store/play/` (títulos, descrições, as respostas da
 Segurança dos dados, classificação, público-alvo, conta de teste e o que

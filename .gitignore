@@ -54,3 +54,7 @@ modules/*/android/.cxx/
 viz/scenes/_registry.ts
 # capturas e vídeos da galeria (bun run viz:shots)
 viz/.shots/
+
+/.store-check/
+/fastlane/report.xml
+/fastlane/README.md

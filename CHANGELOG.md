@@ -6,6 +6,12 @@ O que entra vai para "Por lançar"; o bump dá-lhe o número.
 
 ## Por lançar
 
+- As playlists aparecem mais depressa ao adicionar músicas. Apagar uma playlist também a retira da pesquisa e da biblioteca.
+- Podes abrir um pedido de apoio no Assistente e confirmar o texto antes de o enviar.
+- A mistura «Para esta hora» combina o teu histórico com sugestões da biblioteca.
+- Na web, podes procurar noutras fontes a partir da pesquisa, de um álbum, de uma playlist ou de um artista.
+- A publicação móvel passa pelo GitHub Actions, com testes fechados na Google Play, TestFlight e submissão de lançamentos à App Store.
+
 - Corrigido o fecho imediato da primeira build 2.1.4 do TestFlight ao abrir a app no iPhone.
 
 ## 2.1.4 (2026-12-12)

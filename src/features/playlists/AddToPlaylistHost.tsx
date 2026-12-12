@@ -15,6 +15,7 @@ import { pushNotice } from "@/lib/noticeBus";
 import type { PlaylistId, SongId } from "@/domain/ids";
 import { AddToPlaylistDialog, type AddToPlaylistRow } from "@/ui";
 import { closeAddToPlaylist, useAddToPlaylistSong } from "./addToPlaylist";
+import { pickerState } from "./pickerState";
 
 export const AddToPlaylistHost = ({ children }: { children?: React.ReactNode }) => {
   const song = useAddToPlaylistSong();
@@ -49,16 +50,23 @@ export const AddToPlaylistHost = ({ children }: { children?: React.ReactNode }) 
   const addMutation = useAddPlaylistSong();
   const removeMutation = useRemovePlaylistSong();
   const createMutation = useCreatePlaylist();
+  const state = pickerState(playlistsQuery, membershipsQuery, !!rows?.length);
+  const retry = () => {
+    if (playlistsQuery.isError || playlistsQuery.isPaused) void playlistsQuery.refetch();
+    if (membershipsQuery.isError || membershipsQuery.isPaused) void membershipsQuery.refetch();
+  };
 
   const handleToggle = (row: AddToPlaylistRow) => {
-    if (songId == null) return;
+    if (songId == null || state !== "ready") return;
+    if (row.memberJoinRowId === 0) return; // still waiting for the POST
     if (row.memberJoinRowId != null) {
+      if (removeMutation.isPending && removeMutation.variables.joinRowId === row.memberJoinRowId) return;
       // Remove keeps the dialog open (web parity).
       removeMutation.mutate({
         joinRowId: row.memberJoinRowId,
         playlistId: row.id as PlaylistId,
         songId,
-      });
+      }, { onError: () => pushNotice("native.common.unknownError") });
     } else {
       // Optimistic: the dialog leaves at once and only a failure speaks.
       addMutation.mutate(
@@ -74,10 +82,14 @@ export const AddToPlaylistHost = ({ children }: { children?: React.ReactNode }) 
     createMutation.mutate(
       { name },
       {
+        onError: () => pushNotice("native.playlist.addFailed", { name }),
         onSuccess: (playlist) => {
           addMutation.mutate(
             { playlistId: playlist.id, songId, song: song ?? undefined },
-            { onSettled: () => closeAddToPlaylist() },
+            {
+              onSuccess: () => closeAddToPlaylist(),
+              onError: () => pushNotice("native.playlist.addFailed", { name }),
+            },
           );
         },
       },
@@ -93,8 +105,9 @@ export const AddToPlaylistHost = ({ children }: { children?: React.ReactNode }) 
           onClose={closeAddToPlaylist}
           songTitle={song.title}
           rows={rows}
-          loading={playlistsQuery.isLoading || membershipsQuery.isLoading}
-          error={playlistsQuery.isError}
+          loading={state === "loading"}
+          error={state === "error"}
+          onRetry={retry}
           onToggle={handleToggle}
           onCreateAndAdd={handleCreateAndAdd}
           createPending={createMutation.isPending || addMutation.isPending}

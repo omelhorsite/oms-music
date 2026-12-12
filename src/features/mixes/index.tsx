@@ -14,6 +14,7 @@ import { Pressable, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMix } from "@/api/queries/mixes";
+import { momentSummary } from "@/api/queries/mixesMoment";
 import { useCreatePlaylist } from "@/api/queries/playlists";
 import { keys } from "@/api/queryKeys";
 import { isApiError } from "@/domain/api";
@@ -37,7 +38,7 @@ export default function MixScreen() {
   const mix = mixQuery.data ?? null;
 
   const rotatedAway =
-    mixQuery.isError && isApiError(mixQuery.error) && mixQuery.error.status === 404;
+    slug !== momentSummary.slug && mixQuery.isError && isApiError(mixQuery.error) && mixQuery.error.status === 404;
 
   useEffect(() => {
     if (!rotatedAway) return;

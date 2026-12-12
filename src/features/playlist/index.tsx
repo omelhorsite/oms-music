@@ -268,7 +268,7 @@ const PlaylistBody = ({ playlistId }: { playlistId: PlaylistId }) => {
     [songs, playlistId, qc, reorderMutation],
   );
 
-  const canReorder = !system && fullyLoaded && songs.length > 1;
+  const canReorder = !system && fullyLoaded && songs.length > 1 && rows.every((r) => r.id > 0);
 
   const menuItems = useMemo<ActionBarMenuItem[]>(() => {
     const items: ActionBarMenuItem[] = [];

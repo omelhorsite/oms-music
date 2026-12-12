@@ -36,6 +36,7 @@ export interface AddToPlaylistDialogProps {
   rows?: AddToPlaylistRow[];
   loading?: boolean;
   error?: boolean;
+  onRetry?: () => void;
   /** Membership toggle; the surface removes (join-row id) or adds. */
   onToggle: (row: AddToPlaylistRow) => void;
   /** Inline create-and-add flow. */
@@ -50,6 +51,7 @@ export const AddToPlaylistDialog = ({
   rows,
   loading = false,
   error = false,
+  onRetry,
   onToggle,
   onCreateAndAdd,
   createPending = false,
@@ -61,7 +63,7 @@ export const AddToPlaylistDialog = ({
 
   const submitCreate = () => {
     const trimmed = name.trim();
-    if (!trimmed) return;
+    if (!trimmed || createPending) return;
     onCreateAndAdd(trimmed);
     setName("");
     setCreating(false);
@@ -156,50 +158,62 @@ export const AddToPlaylistDialog = ({
             {t("components.music.AddToPlaylistDialog.loadingPlaylists")}
           </Text>
         ) : error ? (
-          <Text style={{ color: ink.destructive, paddingVertical: 16 }}>
-            {t("components.music.AddToPlaylistDialog.errorLoadingPlaylists")}
-          </Text>
+          <View style={{ paddingVertical: 8 }}>
+            <Text accessibilityRole="alert" style={{ color: ink.destructive }}>
+              {t("components.music.AddToPlaylistDialog.errorLoadingPlaylists")}
+            </Text>
+            {onRetry ? (
+              <Pressable onPress={onRetry} accessibilityRole="button"
+                style={{ minHeight: 44, justifyContent: "center" }}>
+                <Text style={{ color: tokens.primary, fontWeight: "600" }}>{t("native.common.retry")}</Text>
+              </Pressable>
+            ) : null}
+          </View>
         ) : (rows ?? []).length === 0 ? (
           <Text style={{ color: tokens.mutedForeground, paddingVertical: 16 }}>
             {t("components.music.AddToPlaylistDialog.noPlaylists")}
           </Text>
-        ) : (
-          (rows ?? []).map((row) => {
-            const member = row.memberJoinRowId != null;
-            return (
-              <Pressable
-                key={row.id}
-                onPress={() => onToggle(row)}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  member
-                    ? t("components.music.AddToPlaylistDialog.alreadyInPlaylist")
-                    : row.name
-                }
-                style={({ pressed }) => ({
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 12,
-                  paddingVertical: 8,
-                  opacity: pressed ? 0.7 : 1,
-                })}
+        ) : null}
+        {(rows ?? []).map((row) => {
+          const member = row.memberJoinRowId != null;
+          const disabled = loading || error || row.memberJoinRowId === 0;
+          return (
+            <Pressable
+              key={row.id}
+              onPress={() => onToggle(row)}
+              disabled={disabled}
+              accessibilityState={{ disabled, busy: loading || row.memberJoinRowId === 0 }}
+              accessibilityRole="button"
+              accessibilityLabel={
+                member && !disabled
+                  ? row.name + ". " + t("components.music.AddToPlaylistDialog.alreadyInPlaylist")
+                  : row.name
+              }
+              style={({ pressed }) => ({
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+                paddingVertical: 8,
+                opacity: disabled ? 0.6 : pressed ? 0.7 : 1,
+              })}
+            >
+              <ArtworkImage source={row.artwork} size={40} />
+              <Text
+                style={{ color: tokens.foreground, fontSize: 15, flex: 1 }}
+                numberOfLines={1}
               >
-                <ArtworkImage source={row.artwork} size={40} />
-                <Text
-                  style={{ color: tokens.foreground, fontSize: 15, flex: 1 }}
-                  numberOfLines={1}
-                >
-                  {row.name}
-                </Text>
+                {row.name}
+              </Text>
+              {disabled ? null : (
                 <Icon
                   name={member ? "check" : "plus"}
                   size={18}
                   color={member ? tokens.primary : tokens.mutedForeground}
                 />
-              </Pressable>
-            );
-          })
-        )}
+              )}
+            </Pressable>
+          );
+        })}
       </View>
     </BottomSheet>
   );
