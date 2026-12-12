@@ -1,10 +1,7 @@
 /**
  * O Rewind (pedido do dono, 2026-08-18): a retrospectiva em formato stories
- * - o StoryPager genérico com cartões de conteúdo por cima dos gradientes
- * dos mixes. v1 assumida: os números vêm dos agregados que a API já serve
- * (top de sempre e 30 dias) - o dono decidiu por mensagem que ter o formato
- * NO AR vale mais do que esperar pela auditoria das contagens (2.4); quando
- * o backend ganhar agregados por ano, só o data-hook muda.
+ * - os tops e a banda sonora seguem o período seleccionado. O destaque
+ * dos últimos 30 dias só aparece na vista de todo o histórico.
  *
  * 2026-08-16, queixa do dono ("não toca música nenhuma e até é boring"):
  * - ÁUDIO REAL: cada cartão que destaca uma música ou artista toca essa
@@ -26,15 +23,18 @@
  * a cor vem só das capas. Enquanto os números não chegam aparece logo um
  * cartão-esqueleto com as barras, nunca um spinner num ecrã preto.
  */
-import React, { useCallback, useEffect, useMemo, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, useWindowDimensions, View } from "react-native";
 import { Reveal as MotionReveal, useCountUp } from "@/ui/motion";
 import { useRouter } from "expo-router";
 import { useTopArtists, useTopSongs, useTopSongsOverall } from "@/api/queries/playEvents";
 import { getTransport } from "@/contracts/transport";
 import { remoteStore } from "@/remote/store";
+import { PeriodPicker } from "./PeriodPicker";
+import { rewindCalendar, rewindPeriod } from "./period";
 import { mayPlaySoundtrack } from "./soundtrackPolicy";
 import { artistDisplayName } from "@/domain/album";
+import type { QueueContext } from "@/domain/playback";
 import type { SongId } from "@/domain/ids";
 import { artistImageSource, songArtworkSource } from "@/domain/artwork";
 import { formatArtists } from "@/domain/format";
@@ -71,6 +71,7 @@ const FAINT = "rgba(255,255,255,0.5)";
  */
 interface PlayerSnapshot {
   queue: Song[];
+  context: QueueContext | null;
   startIndex: number;
   shuffle: boolean;
   position: number;
@@ -285,27 +286,29 @@ export default function RewindScreen() {
   const t = useT();
   const router = useRouter();
   const artSize = useArtSize();
-  const year = new Date().getFullYear();
 
-  const artistsQuery = useTopArtists("all", 5);
-  const songsQuery = useTopSongsOverall("all", 5);
-  const monthArtistsQuery = useTopArtists("30d", 1);
+  const [calendar] = useState(() => rewindCalendar());
+  const [year, setYear] = useState<number | null>(null);
+  const period = rewindPeriod(year, calendar.timeZone);
+  const artistsQuery = useTopArtists(period, 5);
+  const songsQuery = useTopSongsOverall(period, 5);
+  const monthArtistsQuery = useTopArtists("30d", 1, year === null);
 
   const artists = useMemo(() => artistsQuery.data ?? [], [artistsQuery.data]);
   const songs = useMemo(() => songsQuery.data ?? [], [songsQuery.data]);
-  const monthArtist = monthArtistsQuery.data?.[0] ?? null;
+  const monthArtist = year === null ? (monthArtistsQuery.data?.[0] ?? null) : null;
   // isPending, não isLoading: enquanto a sessão não está pronta as queries
   // ficam paradas (isLoading false) e o Rewind mostrava "Ainda sem
   // história" a quem tem centenas de reproduções.
   const loading = artistsQuery.isPending || songsQuery.isPending;
-  const failed = artistsQuery.isError && songsQuery.isError;
+  const failed = (artistsQuery.isError && !artistsQuery.data) || (songsQuery.isError && !songsQuery.data);
 
   // A música mais ouvida DE CADA artista destacado, pelos hooks que a vista
   // de artista já usa. Se ainda não chegou quando o cartão aparece, o cartão
   // simplesmente deixa continuar a música anterior.
   const topArtistName = artists[0] ? artistDisplayName(artists[0].artist) : null;
   const monthArtistName = monthArtist ? artistDisplayName(monthArtist.artist) : null;
-  const topArtistSongQuery = useTopSongs(topArtistName, { since: "all", limit: 1 });
+  const topArtistSongQuery = useTopSongs(topArtistName, { since: period, limit: 1 });
   const monthArtistSongQuery = useTopSongs(monthArtistName, { since: "30d", limit: 1 });
   const topArtistSong = topArtistSongQuery.data?.[0]?.song ?? null;
   const monthArtistSong = monthArtistSongQuery.data?.[0]?.song ?? null;
@@ -337,7 +340,7 @@ export default function RewindScreen() {
         render: () => (
           <CardShell key="intro" artUri={anthemArt}>
             <Reveal order={0}>
-              <Kicker text={t(`${R}.introKicker`)} />
+              <Kicker text={year === null ? t(`${R}.introKicker`) : String(year)} />
             </Reveal>
             <Reveal order={1}>
               <Text
@@ -349,7 +352,7 @@ export default function RewindScreen() {
                   letterSpacing: -2.4,
                 }}
               >
-                {`Rewind\n${year}`}
+                Rewind
               </Text>
             </Reveal>
             <Reveal order={2}>
@@ -358,7 +361,7 @@ export default function RewindScreen() {
           </CardShell>
         ),
       },
-      // O hino do ano abre a retrospectiva: a música mais ouvida de sempre.
+      // Abre com a música mais ouvida no período escolhido.
       anthem,
       anthemArt,
     );
@@ -579,7 +582,7 @@ export default function RewindScreen() {
       ),
     });
     return { cards, soundtrack, backdrops };
-  }, [artists, songs, monthArtist, topArtistSong, monthArtistSong, t, year, artSize]);
+  }, [artists, songs, monthArtist, topArtistSong, monthArtistSong, t, artSize, year]);
 
   // Os fundos todos de uma vez, assim que se sabem: o cartão seguinte já
   // tem a capa quando aparece, em vez de entrar preto e acender depois.
@@ -616,6 +619,7 @@ export default function RewindScreen() {
       const s = playerStore.getState();
       snapshotRef.current = {
         queue: s.queue,
+        context: s.queueContext,
         startIndex: s.queueOrder[s.queueIndex] ?? 0,
         shuffle: s.shuffle,
         position: s.position,
@@ -630,15 +634,27 @@ export default function RewindScreen() {
     if (target > 0) getTransport().seek(target);
   }, []);
 
+  // Mudar o período reinicia apenas os cartões. A fotografia da fila
+  // anterior pertence à sessão inteira e só é reposta quando se sai.
+  const changeYear = (next: number | null) => {
+    if (year === next) return;
+    if (nowPlayingRef.current && mayPlaySoundtrack(remoteStore.getState().role)) {
+      getTransport().pause();
+    }
+    nowPlayingRef.current = null;
+    lastIndexRef.current = 0;
+    setYear(next);
+  };
+
   // Arranque: quando os dados chegam, o cartão 0 ganha banda sonora. E se a
   // música do artista destacado chegar DEPOIS de o cartão já estar no ecrã,
   // re-tenta no cartão actual em vez de o deixar mudo.
   useEffect(() => {
-    if (!loading && !startedRef.current) playCardSong(0);
-  }, [loading, playCardSong]);
+    if (!loading && !failed) playCardSong(0);
+  }, [year, loading, failed, playCardSong]);
   useEffect(() => {
-    if (startedRef.current) playCardSong(lastIndexRef.current);
-  }, [topArtistSong, monthArtistSong, playCardSong]);
+    if (!loading && !failed && startedRef.current) playCardSong(lastIndexRef.current);
+  }, [loading, failed, topArtistSong, monthArtistSong, playCardSong]);
 
   // Restauro ao sair (router.back desmonta o ecrã): repõe a fila antiga com
   // a mesma música audível, volta à posição e respeita o pausado. Se o
@@ -646,14 +662,14 @@ export default function RewindScreen() {
   // vazia: pausa e pronto, como o preview de artista.
   useEffect(
     () => () => {
-      if (!startedRef.current) return;
+      if (!startedRef.current || !mayPlaySoundtrack(remoteStore.getState().role)) return;
       const snap = snapshotRef.current;
       const transport = getTransport();
       if (!snap || snap.queue.length === 0) {
         transport.pause();
         return;
       }
-      transport.setQueue(snap.queue, snap.startIndex, { shuffle: snap.shuffle });
+      transport.setQueue(snap.queue, snap.startIndex, { shuffle: snap.shuffle, context: snap.context });
       // seek é seguro logo a seguir a setQueue (pendingSeek no engine).
       transport.seek(snap.position);
       if (!snap.playing) transport.pause();
@@ -667,22 +683,21 @@ export default function RewindScreen() {
     void songsQuery.refetch();
   }, [artistsQuery, songsQuery]);
 
+  let story: React.ReactNode;
   if (loading || failed) {
-    return <SkeletonStory onClose={close} onRetry={retry} failed={failed && !loading} />;
-  }
-
-  // Sem plays não há retrospectiva: um cartão honesto em vez de zeros.
-  if (artists.length === 0 && songs.length === 0) {
-    return (
+    story = <SkeletonStory onClose={close} onRetry={retry} failed={failed && !loading} />;
+  } else if (artists.length === 0 && songs.length === 0) {
+    story = (
       <StoryPager
         cards={[
           {
             key: "empty",
+            durationMs: 3_600_000,
             render: () => (
               <CardShell>
-                <Kicker text={`Rewind ${year}`} />
-                <Big text={t(`${R}.emptyTitle`)} />
-                <Line text={t(`${R}.emptyBody`)} />
+                <Kicker text="Rewind" />
+                <Big text={year === null ? t(`${R}.emptyTitle`) : t(`${R}.emptyYear`, { year: String(year) })} />
+                <Line text={t(`${R}.${year === null ? "emptyBody" : "emptyYearBody"}`)} />
               </CardShell>
             ),
           },
@@ -690,7 +705,16 @@ export default function RewindScreen() {
         onClose={close}
       />
     );
+  } else {
+    story = <StoryPager cards={built.cards} onClose={close} onIndexChange={playCardSong} />;
   }
 
-  return <StoryPager cards={built.cards} onClose={close} onIndexChange={playCardSong} />;
+  return (
+    <View style={{ flex: 1 }}>
+      <View key={year ?? "all"} style={{ flex: 1 }}>
+        {story}
+      </View>
+      <PeriodPicker year={year} latest={calendar.year} onChange={changeYear} />
+    </View>
+  );
 }

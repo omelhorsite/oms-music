@@ -232,7 +232,7 @@ const refreshUsage = async (): Promise<void> => {
   }
 };
 
-const refreshPlaylists = async (): Promise<void> => {
+export const refreshPlaylists = async (): Promise<void> => {
   const current = session;
   if (!current) return;
   try {

@@ -27,7 +27,6 @@ import {
   Text,
   useWindowDimensions,
   View,
-  type ViewStyle,
 } from "react-native";
 import { useRouter, type Href } from "expo-router";
 import { useLikedIds, useToggleLike } from "@/api/queries/likedSongs";
@@ -37,7 +36,7 @@ import { isDjClip } from "@/domain/song";
 import { formatArtists, formatDuration, primaryArtistSegment } from "@/domain/format";
 import type { Song } from "@/domain/song";
 import { openAddToPlaylist } from "@/features/playlists/addToPlaylist";
-import { getShellSlots, useShellSlotsVersion } from "@/features/shell/slots";
+import { useShellSlotsVersion } from "@/features/shell/slots";
 import { useT } from "@/i18n";
 import { haptics } from "@/lib/haptics";
 import { songAlbumRoute, songArtistRoute } from "@/lib/routes";
@@ -55,16 +54,14 @@ import {
   useContainerWidth,
   useDesktopShell,
 } from "@/ui";
-import { foregroundWash } from "@/ui/uiTheme";
 import { ImmersiveArtwork } from "./immersive";
 import { DjNowArtwork } from "@/features/dj/DjArtwork";
-import { togglePlayerMode, usePlayerModeStore } from "./mode";
 import { hasOptimisticPlay, togglePlaybackOptimistic, useShownPlaying } from "./optimisticPlay";
 import { usePlayerSurfaceLive } from "./sheet/liveSurface";
 import { closePlayerSheet } from "./sheet/sheetStore";
 import { Waveform } from "@/features/viz/Waveform";
-import { openVisualizer } from "@/features/viz/openVisualizer";
 import { Slider } from "./Slider";
+import { PlayerModeBar } from "./controls";
 
 const NP = "components.music.NowPlayingSheet";
 const BB = "components.music.BottomBar";
@@ -78,14 +75,6 @@ const K = "native.player";
  * native never hit this branch.
  */
 const DESKTOP_ARTWORK_MAX = 400;
-
-/**
- * A vista ACTIVA da fila de baixo ganha um disco por tras, como o botao da
- * fila no Apple Music (screenshots do dono 2026-08-15). A cor sozinha nao
- * chegava para dizer "estas aqui".
- */
-const modePill = (scheme: "light" | "dark", active: boolean): ViewStyle | undefined =>
-  active ? { backgroundColor: foregroundWash(scheme, 0.22), borderRadius: 22 } : undefined;
 
 /**
  * Position/duration leaf. Isolated so the 4 Hz position slice re-renders the
@@ -136,6 +125,8 @@ const ScrubBar = () => {
       <View>
         <Slider
           value={fraction}
+          accessibilityStep={duration > 0 ? 10 / duration : 0}
+          accessibilityText={formatDuration(shownSeconds) + " / " + formatDuration(duration)}
           accessibilityLabel={t(`${K}.progress`)}
           disabled={duration <= 0}
           height={7}
@@ -414,22 +405,9 @@ export default function NowPlayingBody() {
  */
 export const PlayerChrome = () => {
   const t = useT();
-  const { scheme, tokens } = useTheme();
-  useShellSlotsVersion();
+  const { tokens } = useTheme();
   const playing = useShownPlaying();
   const buffering = usePlaybackView((v) => v.buffering);
-  const mode = usePlayerModeStore((s) => s.mode);
-  const CastButton = getShellSlots().castButton;
-  // O karaoke precisa dos dois stems da música ACTUAL: sem eles o botão
-  // fica visível mas apagado (a dica completa vive no item do SongMenu).
-  const karaokeReady = usePlaybackView(
-    (v) =>
-      v.song != null &&
-      !v.song.jam_song &&
-      !!v.song.vocals_media_id &&
-      !!v.song.instrumental_media_id,
-  );
-
   return (
     <View>
       <View style={{ marginTop: 10 }}>
@@ -506,82 +484,9 @@ export const PlayerChrome = () => {
         <VolumeRow />
       </View>
 
-      {/* A fila de toggles do fundo, espacada como a do AM. Letra e Fila sao
-          MODOS, nao paginas: acendem-se e trocam o palco por cima (ver
-          ./mode.ts); carregar no que ja esta aceso volta a capa. */}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-evenly",
-          marginTop: 8,
-        }}
-      >
-        {CastButton ? <CastButton /> : null}
-        <GhostIconButton
-          icon="mic-vocal"
-          active={mode === "lyrics"}
-          style={modePill(scheme, mode === "lyrics")}
-          accessibilityLabel={t(`${NP}.lyrics`)}
-          onPress={() => {
-            haptics.select();
-            togglePlayerMode("lyrics");
-          }}
-        />
-        <GhostIconButton
-          icon="list-music"
-          active={mode === "queue"}
-          style={modePill(scheme, mode === "queue")}
-          accessibilityLabel={t(`${NP}.queue`)}
-          onPress={() => {
-            haptics.select();
-            togglePlayerMode("queue");
-          }}
-        />
-        <GhostIconButton
-          icon="mic"
-          active={mode === "karaoke"}
-          // Desactivado sem stems, EXCEPTO quando o modo já está aceso: o
-          // botão é também a saída (toggle volta à capa) e uma troca de
-          // música sem stems não pode trancar o utilizador lá dentro.
-          disabled={!karaokeReady && mode !== "karaoke"}
-          style={modePill(scheme, mode === "karaoke")}
-          accessibilityLabel={t(`${K}.karaoke`)}
-          onPress={() => {
-            haptics.select();
-            togglePlayerMode("karaoke");
-          }}
-        />
-        <GhostIconButton
-          icon="users"
-          active={mode === "jam"}
-          style={modePill(scheme, mode === "jam")}
-          accessibilityLabel={t(`${BB}.jam`)}
-          onPress={() => {
-            haptics.select();
-            togglePlayerMode("jam");
-          }}
-        />
-        {/* O ecrã inteiro é o visualizador (no telemóvel a folha continua a ser o leitor). */}
-        <GhostIconButton
-          icon="maximize"
-          accessibilityLabel={t("native.viz.title")}
-          onPress={() => {
-            haptics.select();
-            openVisualizer();
-          }}
-        />
-        <GhostIconButton
-          icon="audio-waveform"
-          active={mode === "settings"}
-          style={modePill(scheme, mode === "settings")}
-          accessibilityLabel={t(`${K}.audioSettings`)}
-          onPress={() => {
-            haptics.select();
-            togglePlayerMode("settings");
-          }}
-        />
-      </View>
+      {/* A fila de modos do fundo, agora com nomes (auditoria 2026-12-12,
+          melhoria 09): Dispositivos, Letras, Fila e Mais; ver ./controls. */}
+      <PlayerModeBar />
     </View>
   );
 };

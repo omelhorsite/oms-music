@@ -1,25 +1,6 @@
-/**
- * Início (FR-23..29). Redesenho de 2026-11-04 (docs/redesenho.md, "O
- * padrão"): neutro, capas grandes, nada de cartões com gradiente.
- *
- *  - o topo é o TabHeader com o avatar e os filtros (Tudo/Playlists/Álbuns/
- *    Artistas); os filtros só mostram/escondem secções, nunca voltam a pedir
- *    nada (FR-23);
- *  - GRELHA RÁPIDA (2x4 no telemóvel): Gostadas primeiro, depois o que foi
- *    MESMO ouvido por último - as colecções tocadas neste aparelho
- *    (lib/recentCollections) juntas com os álbuns recentes do servidor - e
- *    playlists a preencher o que sobra; fundo cinzento neutro, sem cor;
- *  - "Feito para ti": as mixes numa fila e, por baixo, três linhas simples
- *    (DJ, Rewind, Assistente) no lugar dos antigos cartões coloridos;
- *  - filas de capas grandes: ouvido recentemente, os teus artistas, rádios,
- *    recomendações, as tuas playlists; os amigos ficam no fim;
- *  - cada secção entra em cascata (Reveal) e desaparece quando o pedido
- *    chega vazio. Se tudo falhar há "Tentar de novo"; se não houver nada,
- *    uma frase e o caminho para a Pesquisa.
- */
 import React, { memo, useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { RefreshControl, ScrollView, Text, View } from "react-native";
-import { useRouter, type Href } from "expo-router";
+import { Image, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMixes } from "@/api/queries/mixes";
 import { useRecentAlbums, useTopArtists } from "@/api/queries/playEvents";
@@ -28,7 +9,13 @@ import { useRandomAlbums } from "@/api/queries/songs";
 import { artistDisplayName, artistRouteSegment } from "@/domain/album";
 import { artistImageSource, playlistArtworkSource, type ArtworkSource } from "@/domain/artwork";
 import { useContentBottomPadding } from "@/features/shell/metrics";
-import { TabHeader } from "@/features/shell/TabHeader";
+import { HeaderAvatar } from "@/features/shell/HeaderAvatar";
+import { useSessionStore } from "@/auth/session";
+import { CreatePlaylistDialog } from "@/features/playlists/CreatePlaylistDialog";
+import { SpotlightCard } from "./SpotlightCard";
+import { spotlightAlbums } from "./spotlight";
+import { kvGetJson, kvSetJson } from "@/db/kv";
+import { accountKey } from "@/lib/accountScope";
 import { useTabScrollToTop } from "@/features/shell/useTabScrollToTop";
 import { useT } from "@/i18n";
 import { mixStampText, mixTitle } from "@/i18n/mixLabels";
@@ -40,10 +27,9 @@ import { useTheme } from "@/theme/provider";
 import {
   ArtworkImage,
   artworkSourceUri,
-  FilterPills,
+  Icon,
   MixTileArtwork,
   Skeleton,
-  topTileGridColumns,
   useContainerWidth,
   type TopTileItem,
 } from "@/ui";
@@ -52,16 +38,10 @@ import { ListRow, PageState, SectionLabel, useGutter } from "@/ui/page";
 import { ArtCard, ArtRail, useCardWidth } from "./artRail";
 import { useFriendsStripActive, useFriendsStripSlot } from "./friendsSlot";
 
-type HomeFilter = "all" | "playlists" | "albums" | "artists";
-
-/** Células da grelha (2 colunas x 4 linhas no telemóvel), Gostadas incluídas. */
-const QUICK_GRID_ITEMS = 8;
-/** Recentes que a grelha absorve; o resto vai para a fila "ouvido recentemente". */
-const QUICK_GRID_RECENTS = 7;
-/** Um só pedido alimenta grelha e fila. */
+const QUICK_GRID_ITEMS = 4;
 const RECENT_ALBUMS_LIMIT = 12;
 const GRID_GAP = 12;
-const GRID_ROW = 56;
+const GRID_ROW = 46;
 
 const nodeArtwork = (nodeId: string | null | undefined): ArtworkSource =>
   nodeId ? { kind: "node", nodeId } : { kind: "placeholder" };
@@ -85,11 +65,14 @@ const Section = ({ order, children }: { order: number; children: React.ReactNode
   </Reveal>
 );
 
-const QuickTile = memo(function QuickTile({ item, width }: { item: TopTileItem; width: number }) {
+const QuickTile = memo(function QuickTile({ item, width, pin, pinned }: { item: TopTileItem; width: number; pin: () => void; pinned: boolean }) {
   const { tokens } = useTheme();
+  const t = useT();
   return (
     <PressableScale
       onPress={item.onPress}
+      onLongPress={item.key === "liked" ? undefined : pin}
+      accessibilityHint={item.key === "liked" ? undefined : t(pinned ? "native.home.unpin" : "native.home.pin")}
       accessibilityRole="button"
       accessibilityLabel={item.title}
       // Ronda 2: sem a caixa cinzenta: a capa
@@ -102,13 +85,14 @@ const QuickTile = memo(function QuickTile({ item, width }: { item: TopTileItem; 
         gap: 12,
       }}
     >
-      <ArtworkImage source={item.artwork} size={GRID_ROW} shape="rounded" />
+      <ArtworkImage source={item.artwork?.kind === "placeholder" ? { kind: "initials", name: item.title } : item.artwork} size={GRID_ROW} shape="rounded" />
       <Text
         numberOfLines={2}
-        style={{ flex: 1, color: tokens.foreground, fontSize: 15, lineHeight: 19, fontWeight: "500", paddingRight: 4 }}
+        style={{ flex: 1, color: tokens.foreground, fontSize: 14, lineHeight: 18, fontWeight: "600", paddingRight: 4 }}
       >
         {item.title}
       </Text>
+      {pinned ? <Icon name="check" size={14} color={tokens.mutedForeground} /> : null}
     </PressableScale>
   );
 });
@@ -116,7 +100,16 @@ const QuickTile = memo(function QuickTile({ item, width }: { item: TopTileItem; 
 const QuickGrid = ({ items, loading }: { items: TopTileItem[]; loading: boolean }) => {
   const gutter = useGutter();
   const containerWidth = useContainerWidth();
-  const columns = topTileGridColumns(containerWidth);
+  const columns = containerWidth >= 710 ? 4 : 2;
+  const key = accountKey("oms-music.home.pinned");
+  const [pins, setPins] = useState<string[]>(() => key ? kvGetJson<string[]>(key) ?? [] : []);
+  const togglePin = (id: string) => {
+    const next = pins.includes(id) ? pins.filter((v) => v !== id) : [id, ...pins].slice(0, 3);
+    setPins(next);
+    if (key) kvSetJson(key, next);
+  };
+  const ordered = ["liked", ...pins].flatMap((id) => items.filter((item) => item.key === id))
+    .concat(items.filter((item) => item.key !== "liked" && !pins.includes(item.key)));
   const width = Math.floor((containerWidth - gutter * 2 - GRID_GAP * (columns - 1)) / columns);
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GRID_GAP, paddingHorizontal: gutter }}>
@@ -124,7 +117,9 @@ const QuickGrid = ({ items, loading }: { items: TopTileItem[]; loading: boolean 
         ? Array.from({ length: QUICK_GRID_ITEMS }, (_, i) => (
             <Skeleton key={i} width={width} height={GRID_ROW} borderRadius={6} />
           ))
-        : items.slice(0, QUICK_GRID_ITEMS).map((item) => <QuickTile key={item.key} item={item} width={width} />)}
+        : ordered.slice(0, QUICK_GRID_ITEMS).map((item) => (
+            <QuickTile key={item.key} item={item} width={width} pin={() => togglePin(item.key)} pinned={pins.includes(item.key)} />
+          ))}
     </View>
   );
 };
@@ -139,7 +134,18 @@ export default function HomeScreen() {
   const bottomPadding = useContentBottomPadding();
   const cardWidth = useCardWidth();
   const artistWidth = useCardWidth(true);
-  const [filter, setFilter] = useState<HomeFilter>("all");
+  const [creating, setCreating] = useState(false);
+  const user = useSessionStore((s) => s.user);
+  const name = user?.name?.trim().split(/\s+/)[0];
+  const [now, setNow] = useState(Date.now);
+  useFocusEffect(useCallback(() => {
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []));
+  const hour = new Date(now).getHours();
+  const greeting = t(hour < 6 || hour >= 19 ? "native.home.goodEvening" : hour < 12 ? "native.home.goodMorning" : "native.home.goodAfternoon");
+  const gutter = useGutter();
 
   const recentAlbumsQuery = useRecentAlbums(RECENT_ALBUMS_LIMIT);
   const mixesQuery = useMixes();
@@ -253,10 +259,9 @@ export default function HomeScreen() {
         artwork: { kind: "likedHeart" },
         onPress: () => router.push("/liked"),
       },
-      ...recentTiles.slice(0, QUICK_GRID_RECENTS),
+      ...recentTiles,
     ];
     for (const playlist of playlists) {
-      if (items.length >= QUICK_GRID_ITEMS) break;
       if (items.some((item) => item.key === `playlist:${playlist.id}`)) continue;
       items.push({
         key: `playlist:${playlist.id}`,
@@ -268,34 +273,14 @@ export default function HomeScreen() {
     return items;
   }, [recentTiles, playlists, router, t]);
 
-  const shows = (kind: "playlists" | "albums" | "artists"): boolean =>
-    filter === "all" || filter === kind;
-
+  const choices = spotlightAlbums(recentAlbums, recommendations, now);
   const queries = [recentAlbumsQuery, mixesQuery, playlistsQuery, recommendationsQuery, topArtistsQuery];
   const allFailed = queries.every((q) => q.isError);
   const anyLoading = queries.some((q) => q.isLoading);
-  // O que cada filtro teria para mostrar; vazio só quando já tudo chegou.
-  const hasContent =
-    filter === "all"
-      ? recentTiles.length + mixes.length + playlists.length + recommendations.length + topArtists.length > 0
-      : filter === "playlists"
-        ? playlists.length > 0
-        : filter === "albums"
-          ? recentAlbums.length + recommendations.length > 0
-          : topArtists.length > 0;
+  const hasContent = recentTiles.length + recentAlbums.length + playlists.length + recommendations.length + topArtists.length > 0;
   const showError = allFailed && localRecents.length === 0;
   const showEmpty = !anyLoading && !allFailed && !hasContent;
 
-  const pills = [
-    { key: "all", label: t("components.music.Home.filterAll") },
-    { key: "playlists", label: t("components.music.Home.filterPlaylists") },
-    { key: "albums", label: t("components.music.Home.filterAlbums") },
-    { key: "artists", label: t("components.music.Home.filterArtists") },
-  ];
-
-  // As três portas que eram cartões com gradiente (DJ, Rewind, Assistente):
-  // agora linhas simples debaixo das mixes. O assistente é uma tab: a rota
-  // qualificada muda para ela em vez de empurrar uma cópia dentro do Início.
   const doors: { key: string; icon: "radio" | "history" | "sparkles"; title: string; meta: string; route: Href }[] = [
     {
       key: "dj",
@@ -337,20 +322,24 @@ export default function HomeScreen() {
         />
       }
     >
-      <TabHeader>
-        <FilterPills
-          pills={pills}
-          activeKey={filter}
-          onChange={(key) => setFilter(key as HomeFilter)}
-          contentPaddingHorizontal={0}
-          style={{ flexGrow: 0 }}
-        />
-      </TabHeader>
+      <View style={{ paddingHorizontal: gutter, flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <Image source={require("../../../assets/images/icon.png")} style={{ width: 32, height: 32, borderRadius: 9 }} />
+        <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={{ flex: 1, fontSize: 24, fontWeight: "700", color: tokens.foreground, letterSpacing: -0.8 }}>
+          {name ? greeting + ", " + name : greeting}
+        </Text>
+        {recentAlbums.length ? <Pressable onPress={() => router.push("/listening-history" as Href)} accessibilityRole="button"
+          accessibilityLabel={t("native.home.history")}
+          style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
+          <Icon name="history" size={21} color={tokens.foreground} />
+        </Pressable> : null}
+        <HeaderAvatar />
+      </View>
+      {!showError ? <SpotlightCard choices={choices} /> : null}
 
-      {filter === "all" && !showError ? (
+      {!showError && !showEmpty ? (
         <Section order={0}>
           <View style={{ paddingTop: 16 }}>
-            <QuickGrid
+            <QuickGrid key={user?.id ?? "offline"}
               items={quickItems}
               loading={recentAlbumsQuery.isLoading && playlistsQuery.isLoading && localRecents.length === 0}
             />
@@ -362,8 +351,26 @@ export default function HomeScreen() {
         <PageState loading={false} error onRetry={() => void refetchAll()} />
       ) : null}
 
-      {filter === "all" && !showError ? (
+      {/* Esqueleto enquanto carrega, colapso só quando a resposta CHEGOU vazia. */}
+      {(recentAlbumsQuery.isLoading || recentAlbums.length > 0) ? (
         <Section order={1}>
+          <ArtRail title={t("native.home.recentlyPlayed")} actionLabel={t("components.music.Home.showAll")} onAction={() => router.push("/listening-history" as Href)} loading={recentAlbumsQuery.isLoading}>
+            {recentAlbums.map((album, i) => (
+              <ArtCard
+                key={`recent-${i}-${album.album ?? "null"}`}
+                title={album.album || unknownAlbum}
+                subtitle={artistDisplayName(album.artist) ?? unknownArtist}
+                artwork={nodeArtwork(album.artwork_media_id)}
+                width={cardWidth}
+                onPress={() => router.push(albumRoute(artistRouteSegment(album.artist), album.album))}
+              />
+            ))}
+          </ArtRail>
+        </Section>
+      ) : null}
+
+      {!showError && !showEmpty ? (
+        <Section order={2}>
           {mixesQuery.isLoading || mixes.length > 0 ? (
             <ArtRail title={t("components.music.Home.madeForYou")} loading={mixesQuery.isLoading}>
               {mixes.map((mix) => {
@@ -390,7 +397,7 @@ export default function HomeScreen() {
             <SectionLabel title={t("components.music.Home.madeForYou")} />
           )}
           <View style={{ paddingTop: 8 }}>
-            {doors.map((door, i) => (
+            {doors.filter((d) => d.key !== "rewind" || recentAlbums.length > 0).map((door, i) => (
               <ListRow
                 key={door.key}
                 icon={door.icon}
@@ -405,25 +412,7 @@ export default function HomeScreen() {
         </Section>
       ) : null}
 
-      {/* Esqueleto enquanto carrega, colapso só quando a resposta CHEGOU vazia. */}
-      {shows("albums") && (recentAlbumsQuery.isLoading || recentAlbums.length > 0) ? (
-        <Section order={2}>
-          <ArtRail title={t("native.home.recentlyPlayed")} loading={recentAlbumsQuery.isLoading}>
-            {recentAlbums.map((album, i) => (
-              <ArtCard
-                key={`recent-${i}-${album.album ?? "null"}`}
-                title={album.album || unknownAlbum}
-                subtitle={artistDisplayName(album.artist) ?? unknownArtist}
-                artwork={nodeArtwork(album.artwork_media_id)}
-                width={cardWidth}
-                onPress={() => router.push(albumRoute(artistRouteSegment(album.artist), album.album))}
-              />
-            ))}
-          </ArtRail>
-        </Section>
-      ) : null}
-
-      {shows("artists") && (topArtistsQuery.isLoading || topArtists.length > 0) ? (
+      {(topArtistsQuery.isLoading || topArtists.length > 0) ? (
         <Section order={3}>
           <ArtRail
             title={t("components.music.Home.yourArtists")}
@@ -452,7 +441,7 @@ export default function HomeScreen() {
 
       {/* Rádios dos artistas que ouves: só no "Tudo" (uma rádio não é artista
           nem álbum, um filtro que a mostrasse mentia). */}
-      {filter === "all" && topArtists.length > 0 ? (
+      {topArtists.length > 0 ? (
         <Section order={4}>
           <ArtRail title={t("components.music.Home.radiosForYou")}>
             {topArtists.slice(0, 8).map((row, i) => {
@@ -474,7 +463,7 @@ export default function HomeScreen() {
         </Section>
       ) : null}
 
-      {shows("albums") && (recommendationsQuery.isLoading || recommendations.length > 0) ? (
+      {(recommendationsQuery.isLoading || recommendations.length > 0) ? (
         <Section order={5}>
           <ArtRail title={t("components.music.Home.recommendationsToday")} loading={recommendationsQuery.isLoading}>
             {recommendations.map((album, i) => (
@@ -493,7 +482,7 @@ export default function HomeScreen() {
         </Section>
       ) : null}
 
-      {shows("playlists") && (playlistsQuery.isLoading || playlists.length > 0) ? (
+      {(playlistsQuery.isLoading || playlists.length > 0) ? (
         <Section order={6}>
           <ArtRail
             title={t("components.music.Home.yourPlaylists")}
@@ -520,19 +509,19 @@ export default function HomeScreen() {
           loading={false}
           empty
           emptyIcon="music"
-          emptyText={t(filter === "all" ? "native.home.emptyAll" : "native.home.emptyFilter")}
-          emptyActionLabel={t("native.home.emptyAction")}
-          onEmptyAction={() => router.push("/search")}
+          emptyText={t("native.home.emptyAll")}
+          emptyActionLabel={t("native.home.files")}
+          onEmptyAction={() => router.push("/settings/import")}
         />
       ) : null}
 
-      {filter === "all" ? (
-        <Section order={7}>
+      {showEmpty ? <ListRow icon="plus" title={t("native.home.create")} onPress={() => setCreating(true)} last /> : null}
+      {creating ? <CreatePlaylistDialog visible onClose={() => setCreating(false)} onCreated={(p) => router.push(playlistRoute(p.id))} /> : null}
+      <Section order={7}>
           <View style={{ paddingTop: 28 }}>
             <FriendsStrip />
           </View>
-        </Section>
-      ) : null}
+      </Section>
     </ScrollView>
   );
 }

@@ -74,6 +74,7 @@ interface ActiveSession {
   dir: Directory;
   scheduler: TransferScheduler;
   collections: Set<string>;
+  collectionSignatures: Map<string, string>;
   localIndex: Map<string, string>; // "key::kind" -> file uri
   /** fs node id -> song key, so bare-node artwork resolves offline (FR-91). */
   artworkNodes: ArtworkNodeIndex;
@@ -254,6 +255,7 @@ export const startManager = (userId: UserId): void => {
     dir,
     scheduler: null as unknown as TransferScheduler,
     collections: new Set(repo.listCollections(db)),
+    collectionSignatures: new Map(),
     localIndex: new Map(),
     artworkNodes: new ArtworkNodeIndex(),
     songs: new Map(repo.listStoredSongs(db).map((row) => [row.songKey, row])),
@@ -1289,15 +1291,26 @@ export const downloadedPlaylists = (): repo.OfflinePlaylistRow[] =>
 export const rememberCollectionMembership = (
   collectionKey: string,
   songKeys: readonly SongKey[],
-): void => {
-  if (!active) return;
+): boolean => {
+  if (!active) return false;
+  const signature = songKeys.join(",");
+  if (active.collectionSignatures.get(collectionKey) === signature) return false;
   repo.replaceCollectionSongs(active.db, collectionKey, songKeys);
+  active.collectionSignatures.set(collectionKey, signature);
+  return true;
 };
+
+export const collectionMemberships = (): ReadonlyMap<string, SongKey[]> =>
+  active ? repo.collectionMemberships(active.db) : new Map();
 
 export const collectionSongKeys = (collectionKey: string): SongKey[] =>
   active ? repo.listCollectionSongKeys(active.db, collectionKey) : [];
 
+export const unsharedCollectionSongs = (key: string): SongKey[] =>
+  active ? repo.unsharedCollectionSongs(active.db, key) : [];
+
 export const forgetCollectionMembership = (collectionKey: string): void => {
   if (!active) return;
   repo.deleteCollectionSongs(active.db, collectionKey);
+  active.collectionSignatures.delete(collectionKey);
 };

@@ -23,7 +23,7 @@ import type { SongKey } from "@/domain/ids";
 import { toSongId, toSongKey } from "@/domain/ids";
 import type { Playlist } from "@/domain/playlist";
 import type { Song } from "@/domain/song";
-import { albumGroups, extractSongs } from "../autoSync";
+import { albumGroups, extractSongs, playlistSongsForSync } from "../autoSync";
 import { deriveOfflineCollections } from "../library";
 import { NOTICE_KEYS, notifyDownloadNotice } from "../notices";
 import { isOffline } from "../offlineLibrary";
@@ -39,7 +39,9 @@ import {
   cachePlaylistsUpsert,
 } from "./bridge";
 import {
+  desktopCacheUserId,
   downloadSong,
+  refreshPlaylists,
   getStatusFor,
   getStoredSong,
   isDesktopCacheOpen,
@@ -66,6 +68,9 @@ export const subscribeDesktopCollections = (cb: () => void): (() => void) => {
 };
 
 export const isOfflineCollection = (key: string): boolean => collections.has(key);
+
+export const collectionMemberships = (): ReadonlyMap<string, SongKey[]> =>
+  new Map([...membership].filter(([key]) => collections.has(key)));
 
 export const collectionSongKeys = (key: string): readonly SongKey[] =>
   membership.get(key) ?? [];
@@ -104,12 +109,16 @@ export const hydrateDesktopCollections = async (): Promise<void> => {
   notify();
 };
 
-const persistMembership = (key: string, songKeys: SongKey[]): void => {
+const persistMembership = (key: string, songKeys: SongKey[]): boolean => {
   const signature = songKeys.join(",");
   membership.set(key, songKeys);
-  if (signatures.get(key) === signature) return;
+  if (signatures.get(key) === signature) return false;
   signatures.set(key, signature);
-  void cacheCollectionsSetSongs(key, songKeys).catch(() => undefined);
+  void cacheCollectionsSetSongs(key, songKeys).catch(() => {
+    if (signatures.get(key) === signature) signatures.delete(key);
+    notifyDownloadNotice(NOTICE_KEYS.enqueueFailed);
+  });
+  return true;
 };
 
 /** True when some OTHER offline collection still needs this song. */
@@ -128,8 +137,10 @@ const neededElsewhere = (key: string, songKey: SongKey): boolean => {
  * per-song skip is "already downloaded", which is what makes a re-toggle
  * resume a partial sync instead of restarting it.
  */
-const downloadSequentially = async (songs: readonly Song[]): Promise<void> => {
+export const downloadSequentially = async (key: string, songs: readonly Song[]): Promise<void> => {
+  const account = desktopCacheUserId();
   for (const song of songs) {
+    if (account !== desktopCacheUserId() || !collections.has(key)) return;
     if (song.jam_song || song.audio_url) continue;
     // `getStatusFor`, NOT the raw kind status: an orphan row (the predictive
     // tier guessed right, or the play cache landed it) reports "none" here
@@ -167,27 +178,29 @@ export const toggleOfflineCollection = async (
     void cacheCollectionsAdd(key).catch(() => undefined);
     persistMembership(key, songKeys);
     notify();
-    await downloadSequentially(songs);
+    await downloadSequentially(key, songs);
     notify();
     return;
   }
 
   // Turning OFF never persists first: writing N rows just to delete them in
   // the next statement is the double-write the freeze audit flagged.
+  const account = desktopCacheUserId();
+  const previous = membership.get(key) ?? songKeys;
+  membership.delete(key);
   collections.delete(key);
   signatures.delete(key);
   void cacheCollectionsRemove(key).catch(() => undefined);
   const numericId = Number(key);
   if (Number.isFinite(numericId) && String(numericId) === key) {
-    void cachePlaylistsRemove(numericId).catch(() => undefined);
+    void cachePlaylistsRemove(numericId).then(refreshPlaylists).catch(() => undefined);
   }
   notify();
-  for (const song of songs) {
-    const songKey = normalizeSongKey(song.id);
+  for (const songKey of previous) {
+    if (account !== desktopCacheUserId() || collections.has(key)) return;
     if (neededElsewhere(key, songKey)) continue;
     await removeDownload(songKey);
   }
-  membership.delete(key);
   notify();
 };
 
@@ -202,15 +215,12 @@ export const syncOfflineCollection = async (
   key: string,
   songs: readonly Song[],
 ): Promise<void> => {
-  if (!isDesktopCacheOpen()) return;
-  const songKeys = songs.map((s) => normalizeSongKey(s.id));
-  if (collections.has(key)) persistMembership(key, songKeys);
-  else membership.set(key, songKeys);
-  if (!collections.has(key) || syncing.has(key)) return;
-  if (isOffline()) return;
+  if (!isDesktopCacheOpen() || !collections.has(key) || isOffline()) return;
+  if (persistMembership(key, songs.map((s) => normalizeSongKey(s.id)))) notify();
+  if (syncing.has(key)) return;
   syncing.add(key);
   try {
-    await downloadSequentially(songs);
+    await downloadSequentially(key, songs);
   } finally {
     syncing.delete(key);
   }
@@ -225,7 +235,8 @@ const handled = new WeakSet<object>();
 const handleSongsQuery = (queryKey: QueryKey, data: unknown): void => {
   const key = queryKey as unknown[];
   if (key[0] === "playlistSongs" && typeof key[1] === "number") {
-    void syncOfflineCollection(String(key[1]), extractSongs(data));
+    const songs = playlistSongsForSync(key[1], data);
+    if (songs) void syncOfflineCollection(String(key[1]), songs);
     return;
   }
   if (key[0] === "songs" && key[1] === "byAlbum") {
@@ -237,13 +248,9 @@ const handleSongsQuery = (queryKey: QueryKey, data: unknown): void => {
 
 /**
  * The offline-playlist identity cache, populated from the playlists LIST query
- * rather than from the playlist screen.
+ * as well as directly from the playlist screen after a download.
  *
- * On native the screen calls `useOfflinePlaylistIdentity`, which routes into
- * the expo-sqlite manager and therefore does nothing here. Watching the query
- * cache reaches the same rows without touching a screen this partition does
- * not own, and it covers the liked mirror for free (the mirror is a playlist
- * row like any other, marked by `source_external_id`).
+ * Watching the list also covers updates to the liked mirror.
  *
  * Without these rows a cold airplane-mode launch knows WHICH songs a
  * downloaded playlist holds but cannot draw its name or its cover.
@@ -276,6 +283,9 @@ export const startDesktopCollectionAutoSync = (): void => {
     if (event.type !== "updated" && event.type !== "added") return;
     const query = event.query as Query;
     if (query.state.status !== "success") return;
+    if (query.queryKey[0] === "playlistSongs" && (
+      event.type !== "updated" || event.action.type !== "success" || event.action.manual
+    )) return;
     const data = query.state.data;
     if (data && typeof data === "object") {
       // Successful fetches produce fresh references, so one walk per result.

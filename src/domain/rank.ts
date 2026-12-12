@@ -5,13 +5,21 @@
  * the web frontend/lib/searchRank.ts.
  */
 
-/** Strip accents and case so "Paião" matches "paiao". */
-const normalize = (value: string): string =>
+/**
+ * Strip accents and case so "Paião" matches "paiao". Only the Latin/Cyrillic/
+ * Greek combining block goes (NFD then NFC): kana voicing marks and Hangul
+ * jamo are part of the letter, so "ガ" never collapses into "カ" and a
+ * syllable never matches half of another.
+ */
+export const normalizeText = (value: string): string =>
   value
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
+    .normalize("NFC")
     .toLowerCase()
     .trim();
+
+const normalize = normalizeText;
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -23,8 +31,10 @@ export const matchScore = (text: string | null | undefined, query: string): numb
 
   if (haystack === needle) return 100;
   if (haystack.startsWith(needle)) return 80;
-  // A term that opens any word beats one buried mid-word.
-  if (new RegExp(`\\b${escapeRegExp(needle)}`).test(haystack)) return 60;
+  // A term that opens any word beats one buried mid-word. `\b` only knows
+  // ASCII letters (Cyrillic, Hebrew and kana have no word boundary at all),
+  // so a word edge is "start of text or anything that is not a letter/digit".
+  if (new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(needle)}`, "u").test(haystack)) return 60;
   if (haystack.includes(needle)) return 40;
   return 0;
 };

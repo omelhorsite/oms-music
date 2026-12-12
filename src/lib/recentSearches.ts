@@ -2,6 +2,7 @@
  * Recent searches (FR-31): persisted list, max 6, newest first, removable
  * per row. Stored in kv under the same key family as the web.
  */
+import { accountKey } from "./accountScope";
 import { kvGetJson, kvSetJson } from "@/db/kv";
 
 const RECENTS_KEY = "oms.music.recent-searches.v1";
@@ -15,19 +16,22 @@ export const pushRecentTerm = (current: readonly string[], value: string): strin
 };
 
 export const readRecentSearches = (): string[] => {
-  const stored = kvGetJson<string[]>(RECENTS_KEY);
+  const key = accountKey(RECENTS_KEY);
+  const stored = key ? kvGetJson<string[]>(key) : null;
   if (!Array.isArray(stored)) return [];
   return stored.filter((s): s is string => typeof s === "string").slice(0, MAX_RECENTS);
 };
 
 export const rememberSearch = (value: string): string[] => {
   const next = pushRecentTerm(readRecentSearches(), value);
-  kvSetJson(RECENTS_KEY, next);
+  const key = accountKey(RECENTS_KEY);
+  if (key) kvSetJson(key, next);
   return next;
 };
 
 export const forgetSearch = (value: string): string[] => {
   const next = readRecentSearches().filter((item) => item !== value);
-  kvSetJson(RECENTS_KEY, next);
+  const key = accountKey(RECENTS_KEY);
+  if (key) kvSetJson(key, next);
   return next;
 };

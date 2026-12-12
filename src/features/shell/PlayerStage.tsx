@@ -7,6 +7,7 @@
 import React from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { PlayerMore } from "@/features/player/controls";
 import NowPlayingBody from "@/features/player";
 import KaraokeBody from "@/features/player/karaoke";
 import type { PlayerMode } from "@/features/player/mode";
@@ -42,6 +43,8 @@ export const PlayerStage = ({ mode, song }: { mode: PlayerMode; song: Song | nul
       <LyricsBody />
     ) : mode === "queue" ? (
       <QueueBody />
+    ) : mode === "more" ? (
+      <ScrollView><PlayerMore /></ScrollView>
     ) : mode === "settings" ? (
       // Definicoes e jam entram pelo palco, nao por folhas: dentro
       // de um player sem scroll uma folha e uma segunda camada a

@@ -12,6 +12,7 @@
  * pelo `omsPublic()` em ./oauth: sem Bearer e sem acordar o guard num 401,
  * que ali é um bilhete expirado.
  */
+import { setAccountScope } from "@/lib/accountScope";
 import { create } from "zustand";
 import { oms } from "@/api/oms";
 import { queryClient } from "@/api/queryClient";
@@ -37,6 +38,7 @@ export interface SessionState {
   user: User | null;
   /** True when boot kept the token but could not reach the backend. */
   offlineBoot: boolean;
+  verifying?: boolean;
 }
 
 export const useSessionStore = create<SessionState>(() => ({
@@ -45,6 +47,10 @@ export const useSessionStore = create<SessionState>(() => ({
   user: null,
   offlineBoot: false,
 }));
+
+useSessionStore.subscribe((state) => {
+  setAccountScope(state.status === "authed" ? state.user?.id ?? state.session?.user_id ?? null : null);
+});
 
 const set = useSessionStore.setState;
 
@@ -89,7 +95,7 @@ const wipeToAnon = async (): Promise<void> => {
   await clearToken();
   runLogoutTasks();
   queryClient.clear();
-  set({ status: "anon", session: null, user: null, offlineBoot: false });
+  set({ status: "anon", session: null, user: null, offlineBoot: false, verifying: false });
 };
 
 // Auth loss detected by the guard's probe: same wipe path.
@@ -128,7 +134,7 @@ export const bootSession = async (): Promise<void> => {
   // so it signs THIS origin in too): the only way to find out is to probe.
   // No cookie just means the probe 401s into the same anon path below.
   if (!token && !isCookieAuth()) {
-    set({ status: "anon", session: null, user: null, offlineBoot: false });
+    set({ status: "anon", session: null, user: null, offlineBoot: false, verifying: false });
     return;
   }
   // Arranque optimista (auth/bootSnapshot.ts): com a conta da última vez a
@@ -142,7 +148,7 @@ export const bootSession = async (): Promise<void> => {
     ? readBootSnapshot()
     : null;
   if (snapshot) {
-    set({ status: "authed", session: snapshot.session, user: snapshot.user, offlineBoot: false });
+    set({ status: "authed", session: snapshot.session, user: snapshot.user, offlineBoot: false, verifying: true });
     setAuthReady(true);
   }
   try {
@@ -158,7 +164,7 @@ export const bootSession = async (): Promise<void> => {
     // Outra conta no mesmo browser: nada do que se mostrou pode ficar.
     if (snapshot && snapshot.user.id !== user.id) queryClient.clear();
     writeBootSnapshot(session, user);
-    set({ status: "authed", session, user, offlineBoot: false });
+    set({ status: "authed", session, user, offlineBoot: false, verifying: false });
     setAuthReady(true);
   } catch (error) {
     if (isApiError(error) && error.status === 401) {
@@ -173,6 +179,7 @@ export const bootSession = async (): Promise<void> => {
       session: snapshot?.session ?? null,
       user: snapshot?.user ?? null,
       offlineBoot: true,
+      verifying: false,
     });
     setAuthReady(true);
   }
@@ -183,7 +190,7 @@ export const refreshAccount = async (): Promise<void> => {
   const session = await fetchMySession();
   const user = await userOf(session);
   writeBootSnapshot(session, user);
-  set({ status: "authed", session, user, offlineBoot: false });
+  set({ status: "authed", session, user, offlineBoot: false, verifying: false });
 };
 
 // ---------------------------------------------------------------------------
@@ -221,7 +228,7 @@ export const establishSession = async (
   markWebMigrated();
   queryClient.clear();
   const session = seed ?? (await fetchMySession());
-  set({ status: "authed", session, user: session.user ?? null, offlineBoot: false });
+  set({ status: "authed", session, user: session.user ?? null, offlineBoot: false, verifying: false });
   if (session.user) writeBootSnapshot(session, session.user);
   setAuthReady(true);
   // Refresh the full account for the conditional fields; best-effort, because

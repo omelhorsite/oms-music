@@ -74,6 +74,7 @@ const PUSHED_ROUTES = [
   "dj.tsx",
   "friends.tsx",
   "liked.tsx",
+  "listening-history.tsx",
   "mix/[slug].tsx",
   "playlist/[id].tsx",
   "playlists.tsx",

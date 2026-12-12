@@ -7,10 +7,14 @@
  * are fixed height (getItemLayout), keyed by id and memoized: 1500 rows
  * scroll without measuring anything.
  */
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { usePlaylists } from "@/api/queries/playlists";
+import {
+  getOfflineCollectionsApi,
+  useOfflineCollectionsVersion,
+} from "@/features/playlist/offlineCollections";
 import {
   readLibraryViewMode,
   writeLibraryViewMode,
@@ -19,6 +23,8 @@ import { TabHeader } from "@/features/shell/TabHeader";
 import { useTabScrollToTop } from "@/features/shell/useTabScrollToTop";
 import { useContentBottomPadding, useContentTopPadding } from "@/features/shell/metrics";
 import { useT } from "@/i18n";
+import { haptics } from "@/lib/haptics";
+import { getRecentCollections, subscribeRecentCollections } from "@/lib/recentCollections";
 import { useTheme } from "@/theme/provider";
 
 import {
@@ -28,20 +34,27 @@ import {
   ErrorState,
   FilterPills,
   GhostIconButton,
+  Icon,
   useContainerWidth,
   useDesktopShell,
   type LibraryViewMode,
 } from "@/ui";
 import { Reveal, PressableScale } from "@/ui/motion";
 import { ListSkeleton, PageState, pageType, useGutter } from "@/ui/page";
+import { getDownloadStatusReader } from "@/ui/downloadStatus";
+import { completedStore } from "./completedCollections";
 import { FilterField } from "./FilterField";
 import { useLibraryAlbums, useLibraryArtists } from "./queries";
 import {
   buildLibraryRows,
+  effectiveSort,
   likedLibraryRow,
   rowMatchesSearch,
+  sortLibraryRows,
+  sortsFor,
   type LibraryFilter,
   type LibraryRow,
+  type LibrarySort,
 } from "./rows";
 
 /** Rows rendered per window batch (web LIBRARY_PAGE_SIZE). */
@@ -196,9 +209,33 @@ export default function LibraryScreen() {
     Math.floor((containerWidth - gutter * 2 - 16 * (gridColumns - 1)) / gridColumns),
   );
 
-  const wantsPlaylists = filter === "all" || filter === "playlists";
-  const wantsArtists = filter === "all" || filter === "artists";
-  const wantsAlbums = filter === "all" || filter === "albums";
+  // "Descarregadas" cruza os três tipos, por isso lê as três listas como "Tudo".
+  const wantsPlaylists = filter === "all" || filter === "playlists" || filter === "downloaded";
+  const wantsArtists = filter === "all" || filter === "artists" || filter === "downloaded";
+  const wantsAlbums = filter === "all" || filter === "albums" || filter === "downloaded";
+
+  // Ordem escolhida; uma que o filtro não sabe cumprir cai no padrão.
+  const [sortChoice, setSortChoice] = useState<LibrarySort>("default");
+  const sort = effectiveSort(filter, sortChoice);
+  // Re-render quando uma colecção passa a (ou deixa de) estar descarregada, e
+  // quando a última escuta local muda; ambos são só leitura.
+  const offlineVersion = useOfflineCollectionsVersion();
+  const saved = useMemo(() => {
+    void offlineVersion;
+    const api = getOfflineCollectionsApi();
+    const reader = getDownloadStatusReader();
+    return completedStore(
+      () => api?.memberships?.() ?? new Map(),
+      (id) => reader.getStatus(id) === "done",
+      (cb) => reader.subscribe(cb),
+    );
+  }, [offlineVersion]);
+  const downloadedKeys = useSyncExternalStore(saved.subscribe, saved.read, saved.read);
+  const recents = useSyncExternalStore(
+    subscribeRecentCollections,
+    getRecentCollections,
+    getRecentCollections,
+  );
 
   const playlistsQuery = usePlaylists({ enabled: wantsPlaylists });
   const artistsQuery = useLibraryArtists(wantsArtists);
@@ -210,23 +247,30 @@ export default function LibraryScreen() {
       artistKind: t("components.music.Sidebar.artistKind"),
       albumKind: t("components.music.Sidebar.albumKind"),
       synced: t("components.music.Sidebar.synced"),
+      downloaded: t("components.music.Sidebar.downloaded"),
     }),
     [t],
   );
 
   const rows = useMemo(
-    () =>
-      buildLibraryRows(
-        filter,
-        {
-          playlists: playlistsQuery.data ?? [],
-          artists: artistsQuery.data ?? [],
-          albums: albumsQuery.data ?? [],
-        },
-        search,
-        labels,
-      ),
-    [filter, playlistsQuery.data, artistsQuery.data, albumsQuery.data, search, labels],
+    () => {
+      return sortLibraryRows(
+        buildLibraryRows(
+          filter,
+          {
+            playlists: playlistsQuery.data ?? [],
+            artists: artistsQuery.data ?? [],
+            albums: albumsQuery.data ?? [],
+          },
+          search,
+          labels,
+          { isOffline: (key) => downloadedKeys.has(key) },
+        ),
+        sort,
+        recents,
+      );
+    },
+    [filter, playlistsQuery.data, artistsQuery.data, albumsQuery.data, search, labels, sort, recents, downloadedKeys],
   );
 
   // Pinned ABOVE whatever the pills chose (owner request 2026-08-14): the
@@ -259,7 +303,22 @@ export default function LibraryScreen() {
     { key: "playlists", label: t("components.music.Sidebar.filterPlaylists") },
     { key: "artists", label: t("components.music.Sidebar.filterArtists") },
     { key: "albums", label: t("components.music.Sidebar.filterAlbums") },
+    { key: "downloaded", label: t("components.music.Sidebar.filterDownloaded") },
   ];
+
+  const sortLabels: Record<LibrarySort, string> = {
+    default: t("native.library.sortDefault"),
+    recent: t("native.library.sortRecent"),
+    name: t("native.library.sortName"),
+    added: t("native.library.sortAdded"),
+  };
+  // Um toque passa à ordem seguinte das que o filtro sabe cumprir.
+  const cycleSort = useCallback(() => {
+    const options = sortsFor(filter);
+    const next = options[(options.indexOf(sort) + 1) % options.length];
+    haptics.select();
+    setSortChoice(next);
+  }, [filter, sort]);
 
   const retry = useCallback(() => {
     if (wantsPlaylists) void playlistsQuery.refetch();
@@ -326,6 +385,26 @@ export default function LibraryScreen() {
         clearLabel={t("components.music.MusicSearchInput.clear")}
         style={{ marginBottom: 4 }}
       />
+
+      <Pressable
+        onPress={cycleSort}
+        accessibilityRole="button"
+        accessibilityLabel={t("native.library.sortLabel", { order: sortLabels[sort] })}
+        hitSlop={8}
+        style={({ pressed }) => ({
+          flexDirection: "row",
+          alignItems: "center",
+          alignSelf: "flex-start",
+          gap: 4,
+          marginHorizontal: gutter,
+          opacity: pressed ? 0.5 : 1,
+        })}
+      >
+        <Text style={[pageType.meta, { color: tokens.mutedForeground }]}>
+          {t("native.library.sortLabel", { order: sortLabels[sort] })}
+        </Text>
+        <Icon name="chevron-down" size={14} color={tokens.mutedForeground} />
+      </Pressable>
     </View>
   );
 
@@ -343,7 +422,9 @@ export default function LibraryScreen() {
       text={
         search.trim()
           ? t("native.library.noFilterMatches")
-          : t("components.music.Sidebar.emptyLibrary")
+          : filter === "downloaded"
+            ? t("native.library.noDownloaded")
+            : t("components.music.Sidebar.emptyLibrary")
       }
     />
   );

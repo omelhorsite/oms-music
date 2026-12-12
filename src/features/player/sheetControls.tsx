@@ -174,6 +174,7 @@ export const SliderRow = ({
       <Slider
         value={value}
         accessibilityLabel={label}
+        accessibilityText={valueLabel}
         disabled={disabled}
         height={3}
         thumbSize={10}

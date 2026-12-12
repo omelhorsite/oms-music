@@ -6,6 +6,8 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { setLocalFileIndex } from "@/contracts/localSource";
 import { setPlaybackInterceptor } from "@/contracts/playbackInterceptor";
+import { adoptForActivation, adoptForHydration } from "@/remote/adoption";
+import { wireSnapshot } from "@/remote/__tests__/fakes";
 import { toSongKey } from "@/domain/ids";
 import type { Song } from "@/domain/song";
 import { PlayerEngineImpl } from "../engine";
@@ -84,6 +86,89 @@ describe("transitions", () => {
     expect(ctx.player.seekLog).toContain(42);
     expect(ctx.player.playing).toBe(false);
     ctx.engine.dispose();
+  });
+
+  it("resumes the original playlist after hydration and clears it on a legacy handoff", async () => {
+    const ctx = setup();
+    try {
+      const song = makeSong(7, { duration: 180 });
+      urlFor(ctx, song);
+      const context = { kind: "playlist", key: "77" } as const;
+      const snap = wireSnapshot({
+        queue: ["7"], queue_songs: [song], song_id: "7", queue_order: [0],
+        queue_index: 0, queue_context: context, paused: true, position: 43,
+      });
+      adoptForHydration(ctx.engine, snap);
+      await flush();
+      ctx.player.emitLoaded(180);
+      expect(playerStore.getState().queueContext).toEqual(context);
+      ctx.engine.toggle();
+      expect(ctx.player.playing).toBe(true);
+      expect(ctx.player.seekLog.at(-1)).toBe(43);
+      adoptForActivation(ctx.engine, { ...snap, queue_context: undefined });
+      expect(playerStore.getState().queueContext).toBeNull();
+    } finally {
+      ctx.engine.dispose();
+    }
+  });
+
+  it("plays the visible page immediately and attaches the rest without restarting", async () => {
+    const ctx = setup();
+    try {
+      const songs = Array.from({ length: 176 }, (_, i) => makeSong(i + 1));
+      const context = { kind: "playlist", key: "77" } as const;
+      urlFor(ctx, songs[99]);
+      urlFor(ctx, songs[100]);
+      ctx.engine.setQueue(songs.slice(0, 100), 99, { context });
+      const order = playerStore.getState().queueOrder;
+      await flush();
+      ctx.player.emitLoaded(180);
+      expect(ctx.player.playing).toBe(true);
+      ctx.player.tick(43);
+      ctx.engine.pause();
+      const plays = ctx.player.playCalls;
+      const replacements = ctx.player.replaceLog.length;
+      expect(ctx.engine.extendQueue(order, songs)).toBe(true);
+      await flush();
+      expect(ctx.player.currentTime).toBe(43);
+      expect(ctx.player.playing).toBe(false);
+      expect(ctx.player.playCalls).toBe(plays);
+      expect(ctx.player.replaceLog.length).toBe(replacements);
+      expect(playerStore.getState().queueContext).toEqual(context);
+      expect(playerStore.getState().queue).toHaveLength(176);
+      expect(playerStore.getState().queueIndex).toBe(99);
+      ctx.engine.next();
+      await flush();
+      expect(playerStore.getState().currentSong?.id).toBe(101);
+    } finally {
+      ctx.engine.dispose();
+    }
+  });
+
+  it("discards stale completions after queue edits, replacements, shuffle or a different prefix", () => {
+    const ctx = setup();
+    try {
+      const songs = [makeSong(7), makeSong(8), makeSong(9), makeSong(10)];
+      for (const edit of [
+        () => ctx.engine.playNext(makeSong(11)),
+        () => ctx.engine.addToQueue(makeSong(12)),
+        () => ctx.engine.reorderQueue(1, 2),
+        () => ctx.engine.removeFromQueue(1),
+        () => ctx.engine.setShuffle(true),
+        () => ctx.engine.setQueue(songs.slice(0, 3)),
+      ]) {
+        ctx.engine.setQueue(songs.slice(0, 3), 0, { shuffle: false });
+        const order = playerStore.getState().queueOrder;
+        edit();
+        const latest = playerStore.getState();
+        expect(ctx.engine.extendQueue(order, songs)).toBe(false);
+        expect(playerStore.getState()).toBe(latest);
+      }
+      const order = playerStore.getState().queueOrder;
+      expect(ctx.engine.extendQueue(order, [songs[1], songs[0], songs[2], songs[3]])).toBe(false);
+    } finally {
+      ctx.engine.dispose();
+    }
   });
 
   it("activation honors the remote paused flag and seeds the recorder", async () => {

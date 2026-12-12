@@ -16,7 +16,7 @@
  * (plano-uma-so-app 4.1). The Stack becomes the shell's main pane.
  */
 import React from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { Stack } from "expo-router";
 import { PlayerSheetProvider } from "@/features/player/sheet/PlayerSheet";
 import { ServiceGate } from "@/features/account/ServiceGate";
@@ -27,22 +27,22 @@ import { useTheme } from "@/theme/provider";
 
 export const unstable_settings = { initialRouteName: "(tabs)" };
 
+const PlayerHost = Platform.OS === "ios" ? React.Fragment : PlayerSheetProvider;
+
 export default function MainLayout() {
   useServiceUsagePing();
   const { tokens } = useTheme();
   return (
     <DesktopShell>
       <View style={{ flex: 1, backgroundColor: tokens.background }}>
-        {/* A folha do leitor do telemóvel vive por cima de tudo o que é
-            (main), montada uma vez (features/player/sheet). */}
-        <PlayerSheetProvider>
+        <PlayerHost>
           <Stack
             screenOptions={{
               headerShown: false,
               contentStyle: { backgroundColor: tokens.background },
             }}
           />
-        </PlayerSheetProvider>
+        </PlayerHost>
         <TermsGate />
         <ServiceGate />
       </View>

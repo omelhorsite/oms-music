@@ -9,15 +9,13 @@
  * runs on every collection query success, so songs added to an offline
  * playlist download themselves the next time the screen loads.
  *
- * Removal skips songs another offline collection still needs. Membership is
- * only knowable from the collection screens (the frozen DDL stores keys, not
- * members), so the map is session-scoped and filled as collections are seen:
- * worst case a shared song is removed and repair re-fetches it on the next
- * visit to the other collection.
+ * Removal uses the per-account SQLite membership, including collections
+ * the user has not opened in this session.
  */
 import { useEffect } from "react";
 import {
   addOfflineCollection,
+  currentUserId,
   downloadSong,
   forgetCollectionMembership,
   getStatusFor,
@@ -29,16 +27,15 @@ import {
   rememberCollectionMembership,
   removeDownload,
   removeOfflineCollection,
-  rememberOfflinePlaylist,
+  unsharedCollectionSongs,
   forgetOfflinePlaylist,
 } from "./manager";
 import { NOTICE_KEYS, notifyDownloadNotice } from "./notices";
 import { isOffline } from "./offlineLibrary";
 import { isStorageCapError } from "./storageCap";
-import type { SongKey } from "@/domain/ids";
 import type { Song } from "@/domain/song";
 
-const membership = new Map<string, Set<SongKey>>();
+const waiting = new Map<string, readonly Song[]>();
 const listeners = new Set<() => void>();
 
 const notify = (): void => {
@@ -55,53 +52,48 @@ export const subscribeCollections = (cb: () => void): (() => void) => {
 
 export const isOfflineCollection = (key: string): boolean => isOfflineCollectionKey(key);
 
-/** Last-persisted membership signature per key: the query-settle watcher
- *  re-reports identical lists on every refetch, and re-writing N rows for
- *  an unchanged playlist was freeze fuel (2026-08-14 report). */
-const persistedSignatures = new Map<string, string>();
+export const waitingForWifi = (key: string): boolean => waiting.has(key);
 
-const persistMembership = (key: string, songKeys: readonly SongKey[]): void => {
-  const signature = songKeys.join(",");
-  if (persistedSignatures.get(key) === signature) return;
-  persistedSignatures.set(key, signature);
-  rememberCollectionMembership(key, songKeys);
+export const resetCollectionSession = (): void => {
+  waiting.clear();
+  syncing.clear();
+  notify();
 };
 
-/** Records the songs a collection currently holds (removal safety net).
- *  Offline collections ALSO persist the membership (schema v4) so a cold
- *  offline boot can rebuild the playlist screen from disk. */
-export const rememberCollectionSongs = (key: string, songs: readonly Song[]): void => {
-  const songKeys = songs.map((s) => normalizeSongKey(s.id));
-  membership.set(key, new Set(songKeys));
-  if (isOfflineCollectionKey(key)) persistMembership(key, songKeys);
-};
-
-/** True when some OTHER offline collection still needs this song. */
-const neededElsewhere = (key: string, songKey: SongKey): boolean => {
-  for (const [otherKey, keys] of membership) {
-    if (otherKey === key) continue;
-    if (!isOfflineCollectionKey(otherKey)) continue;
-    if (keys.has(songKey)) return true;
-  }
-  return false;
+export const resumeWaitingCollections = (): void => {
+  for (const [key, songs] of waiting) void syncOfflineCollection(key, songs);
 };
 
 /**
  * Sequential enqueue. Stops on a WiFi refusal (the gate is global, so the
  * next song would refuse too) and reports it once through the notice channel.
  */
-export const downloadSongsSequentially = async (songs: readonly Song[]): Promise<void> => {
+export const downloadSongsSequentially = async (
+  songs: readonly Song[],
+  key?: string,
+  silent = false,
+): Promise<void> => {
+  const account = currentUserId();
+  const current = () => currentUserId() === account && (key === undefined || isOfflineCollectionKey(key));
   // ONE gate probe for the whole batch: per-song NetInfo round-trips were
   // hundreds of native calls per pass (freeze report 2026-08-14).
   try {
     await probeWifiGate();
   } catch (error) {
     if (isWifiRefusedError(error)) {
-      notifyDownloadNotice(NOTICE_KEYS.wifiRefused);
+      if (!current()) return;
+      if (key !== undefined) {
+        waiting.set(key, songs);
+        notify();
+      }
+      if (!silent) notifyDownloadNotice(NOTICE_KEYS.wifiRefused);
       return;
     }
   }
+  if (!current()) return;
+  if (key !== undefined && waiting.delete(key)) notify();
   for (const song of songs) {
+    if (!current()) return;
     if (song.jam_song) continue;
     // `getStatusFor` (pinned songs only), NOT the raw mixed status - the same
     // rule the desktop fork already follows. The rows a collection screen
@@ -117,10 +109,10 @@ export const downloadSongsSequentially = async (songs: readonly Song[]): Promise
       // O cap (FR-94) é global como o gate de WiFi: a próxima música ia
       // recusar igual, portanto um aviso e fim de loop, nunca N avisos.
       if (isStorageCapError(error)) {
-        notifyDownloadNotice(NOTICE_KEYS.storageCapRefused);
+        if (!silent) notifyDownloadNotice(NOTICE_KEYS.storageCapRefused);
         return;
       }
-      notifyDownloadNotice(NOTICE_KEYS.enqueueFailed);
+      if (!silent) notifyDownloadNotice(NOTICE_KEYS.enqueueFailed);
     }
   }
 };
@@ -132,30 +124,27 @@ export const toggleOfflineCollection = async (
 ): Promise<void> => {
   if (!isStarted()) return;
   const turningOn = !isOfflineCollectionKey(key);
-  const songKeys = songs.map((s) => normalizeSongKey(s.id));
-  membership.set(key, new Set(songKeys));
+  const account = currentUserId();
 
   if (turningOn) {
     addOfflineCollection(key);
-    persistMembership(key, songKeys);
+    rememberCollectionMembership(key, songs.map((s) => normalizeSongKey(s.id)));
     notify();
-    await downloadSongsSequentially(songs);
+    await downloadSongsSequentially(songs, key);
     notify();
     return;
   }
 
-  // Turning OFF never persists first: writing N rows just to delete them in
-  // the next statement was the double-write the freeze audit flagged.
+  const removable = unsharedCollectionSongs(key);
+  waiting.delete(key);
   removeOfflineCollection(key);
   forgetCollectionMembership(key);
-  persistedSignatures.delete(key);
+  if (/^\d+$/.test(key)) forgetOfflinePlaylist(Number(key));
   notify();
-  for (const song of songs) {
-    const songKey = normalizeSongKey(song.id);
-    if (neededElsewhere(key, songKey)) continue;
+  for (const songKey of removable) {
+    if (account !== currentUserId() || isOfflineCollectionKey(key)) break;
     await removeDownload(songKey);
   }
-  membership.delete(key);
   notify();
 };
 
@@ -171,30 +160,12 @@ export const syncOfflineCollection = async (
   key: string,
   songs: readonly Song[],
 ): Promise<void> => {
-  rememberCollectionSongs(key, songs);
-  if (!isOfflineCollectionKey(key) || syncing.has(key)) return;
-  // Effective-offline covers the GO OFFLINE override too: the silent pass
-  // must not fire doomed (or unwanted) transfers; repair catches up later.
-  if (isOffline()) return;
+  if (!isOfflineCollectionKey(key) || isOffline()) return;
+  if (rememberCollectionMembership(key, songs.map((s) => normalizeSongKey(s.id)))) notify();
+  if (syncing.has(key)) return;
   syncing.add(key);
   try {
-    try {
-      await probeWifiGate(); // one probe per pass, not one per song
-    } catch (error) {
-      if (isWifiRefusedError(error)) return; // Gate closed: try again later.
-    }
-    for (const song of songs) {
-      if (song.jam_song) continue;
-      if (getStatusFor(song.id) === "done") continue; // pinned only, see above
-      try {
-        await downloadSong(song, { skipWifiGate: true });
-      } catch (error) {
-        // O cap é global (FR-94): continuar o loop só martelava a recusa.
-        // Este passo é silencioso por desenho, portanto pára sem aviso.
-        if (isStorageCapError(error)) return;
-        // Per-song enqueue failures stay silent here by design.
-      }
-    }
+    await downloadSongsSequentially(songs, key, true);
   } finally {
     syncing.delete(key);
   }
@@ -217,40 +188,4 @@ export const useOfflineCollectionSync = (
     void syncOfflineCollection(key, songs);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, signature]);
-};
-
-/** Test/lifecycle hygiene: drops the session-scoped membership map. */
-export const resetCollectionMembership = (): void => {
-  membership.clear();
-};
-
-/**
- * Caches a downloaded playlist's name and artwork (schema v2) so it can be
- * listed offline. Runs on the playlist screen while the data is fresh from the
- * network; a playlist that is not an offline collection is forgotten instead,
- * which also covers the user turning the download off.
- */
-export const useOfflinePlaylistIdentity = (
-  playlistId: number | null | undefined,
-  name: string | null | undefined,
-  artworkFsNodeId: string | null | undefined,
-  songCount: number,
-  sourceExternalId: string | null = null,
-): void => {
-  const offline = playlistId != null && isOfflineCollectionKey(String(playlistId));
-  useEffect(() => {
-    if (playlistId == null) return;
-    if (!offline) {
-      forgetOfflinePlaylist(playlistId);
-      return;
-    }
-    if (!name) return;
-    rememberOfflinePlaylist({
-      id: playlistId,
-      name,
-      artwork_fs_node_id: artworkFsNodeId ?? null,
-      song_count: songCount,
-      source_external_id: sourceExternalId,
-    });
-  }, [playlistId, offline, name, artworkFsNodeId, songCount, sourceExternalId]);
 };

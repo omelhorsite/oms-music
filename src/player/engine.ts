@@ -387,11 +387,27 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
     this.q = ops.setQueue(songs, shuffle, startIndex);
     // A colecção de onde a fila nasceu (ou null): só muda quando a fila é
     // SUBSTITUÍDA. Adicionar à fila ou saltar de música não a altera.
-    playerStore.setState({ queueContext: opts?.context ?? null });
-    this.syncQueue();
+    this.syncQueue(opts?.context ?? null);
     // `reassert`: this call means "play THIS", so landing on the song that is
     // already current must still produce audio (see handleSongTransition).
     this.handleSongTransition("user", { reassert: true });
+  }
+
+  /** Append a verified tail in one operation. Queue edits replace queueOrder,
+   * but pause, skip, seek and metadata updates leave that array intact. */
+  extendQueue(expectedOrder: readonly number[], complete: Song[]): boolean {
+    const { queue, queueOrder, shuffle } = this.q;
+    if (shuffle || queueOrder !== expectedOrder || !queue.length || complete.length < queue.length) return false;
+    if (!queue.every((song, i) => queueOrder[i] === i && song.id === complete[i].id)) return false;
+    if (complete.length === queue.length) return true;
+    this.q = {
+      ...this.q,
+      queue: queue.concat(complete.slice(queue.length)),
+      queueOrder: ops.identityOrder(complete.length),
+    };
+    // No handleSongTransition: the current song, its seek and its source stay put.
+    this.syncQueue();
+    return true;
   }
 
   setQueueIndex(visibleIndex: number): void {
@@ -491,12 +507,13 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
 
   adoptSnapshot(
     s: QueueState,
-    opts: { position: number; paused: boolean; cause: "hydration" | "activation" },
+    opts: { position: number; paused: boolean; cause: "hydration" | "activation"; context?: QueueContext | null },
   ): void {
     // Sanitized on EVERY adoption: jam proposals dropped with remap,
     // permutation validated, index clamped.
     this.q = ops.sanitizeSnapshot(s.queue, s.queueOrder, s.queueIndex, s.shuffle);
-    this.syncQueue();
+    // Um aparelho antigo não envia a origem. Não herdar a da fila anterior.
+    this.syncQueue(opts.context ?? null);
     const song = ops.currentSongOf(this.q);
     if (opts.cause === "activation" && song) {
       // The origin device counted (or is counting) this listen.
@@ -1978,9 +1995,10 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
     return false;
   }
 
-  private syncQueue(): void {
+  private syncQueue(context = playerStore.getState().queueContext): void {
     playerStore.setState({
       queue: this.q.queue,
+      queueContext: this.q.queue.length ? context : null,
       queueOrder: this.q.queueOrder,
       queueIndex: this.q.queueIndex,
       shuffle: this.q.shuffle,

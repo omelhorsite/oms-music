@@ -13,7 +13,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KindTint } from "@/theme/tokens";
-import { FlatList, useWindowDimensions, View } from "react-native";
+import { FlatList, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { useLikedIds, useToggleLike } from "@/api/queries/likedSongs";
 import { getTransport } from "@/contracts/transport";
 import type { QueueContext } from "@/domain/playback";
@@ -23,7 +23,7 @@ import type { ArtworkSource } from "@/domain/artwork";
 import type { Song } from "@/domain/song";
 import { useT } from "@/i18n";
 import { haptics } from "@/lib/haptics";
-import { usePlaybackView } from "@/remote/mirror";
+import { getPlaybackView, usePlaybackView } from "@/remote/mirror";
 import { useTheme } from "@/theme/provider";
 import {
   ActionBar,
@@ -63,6 +63,7 @@ import {
   getOfflineCollectionsApi,
   useOfflineCollectionsVersion,
 } from "./offlineCollections";
+import { beginCollectionPlay, playlistSelection, sameCollection } from "./completePlaylist";
 
 const ACTION_BAR_APPROX_HEIGHT = 82;
 /**
@@ -116,6 +117,9 @@ export interface CollectionScreenProps {
   /** Deep-link song highlight + scroll (FR-44). */
   highlightTitle?: string | null;
   hasMore?: boolean;
+  expectedDownloadCount?: number;
+  /** Resolve the last page independently of the visible window. */
+  loadAllSongs?: (isCurrent: () => boolean) => Promise<Song[]>;
   isLoadingMore?: boolean;
   onLoadMore?: () => void;
   /**
@@ -160,6 +164,8 @@ export const CollectionScreen = ({
   collectionKey,
   highlightTitle,
   hasMore = false,
+  expectedDownloadCount,
+  loadAllSongs,
   isLoadingMore = false,
   onLoadMore,
   recentEntry,
@@ -208,6 +214,8 @@ export const CollectionScreen = ({
   );
   const compact = desktopShell && viewMode === "compact";
 
+  const origin = usePlaybackView((v) => v.queueContext);
+  const queue = usePlaybackView((v) => v.queue);
   const currentSongId = usePlaybackView((v) => v.song?.id ?? null);
   const playing = usePlaybackView((v) => v.playing);
   const likedIdsQuery = useLikedIds();
@@ -242,49 +250,131 @@ export const CollectionScreen = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [songs, showOnlyDownloaded, downloadVersion]);
 
-  const isPlayingThisCollection =
-    playing && currentSongId != null && visibleSongs.some((s) => s.id === currentSongId);
+  const queueContext = useMemo<QueueContext | null>(() => {
+    if (recentEntry) return { kind: recentEntry.kind, key: recentEntry.key };
+    if (kind === "radio" && accentKey) return { kind: "radio", key: accentKey };
+    return null;
+  }, [recentEntry, kind, accentKey]);
+  const canResume = currentSongId != null && sameCollection(origin, queueContext) &&
+    (!showOnlyDownloaded || queue.every((s) => getDownloadStatusReader().getStatus(s.id) === "done"));
+  const isPlayingThisCollection = playing && canResume;
+  const [preparing, setPreparing] = useState(false);
+  const [preparingDownload, setPreparingDownload] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const mounted = useRef(true);
+  const request = useRef(0);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
-  // Any play from this screen marks the collection as recently played.
-  const markRecent = useCallback(() => {
-    if (recentEntry) recordRecentCollection(recentEntry);
-  }, [recentEntry]);
-  // E a fila fica a saber de onde veio, para o Início não tomar cada faixa
-  // desta colecção por um álbum escolhido de propósito (lib/playContext).
-  const queueContext = useMemo<QueueContext | null>(
-    () => (recentEntry ? { kind: recentEntry.kind, key: recentEntry.key } : null),
-    [recentEntry],
-  );
-
-  const handlePlay = useCallback(() => {
-    if (visibleSongs.length === 0) return;
-    if (isPlayingThisCollection) {
+  const retryTail = useRef<(() => void) | null>(null);
+  const playCollection = useCallback(async (shuffle: boolean, selected?: Song, index = 0) => {
+    if (!selected && !shuffle && canResume) {
+      // Pausing an incomplete queue must not cancel the rest of the playlist.
       getTransport().toggle();
       return;
     }
-    markRecent();
-    getTransport().setQueue(visibleSongs, 0, { context: queueContext });
-  }, [visibleSongs, isPlayingThisCollection, markRecent, queueContext]);
+    const isLatest = beginCollectionPlay();
+    const id = ++request.current;
+    retryTail.current = null;
+    setFailed(false);
+    const before = getPlaybackView();
+    const transport = getTransport();
+    const immediate = !!loadAllSongs && !before.passive && !shuffle && !before.shuffle &&
+      !showOnlyDownloaded && !!transport.extendQueue;
+    setPreparing(!!loadAllSongs && !immediate);
 
-  const handleShuffle = useCallback(() => {
-    if (visibleSongs.length === 0) return;
-    markRecent();
-    getTransport().setQueue(visibleSongs, undefined, { shuffle: true, context: queueContext });
-  }, [visibleSongs, markRecent, queueContext]);
+    if (immediate && loadAllSongs) {
+      const selection = playlistSelection(visibleSongs, null, selected, index);
+      if (!selection) return;
+      if (recentEntry) recordRecentCollection(recentEntry);
+      transport.setQueue(selection.list, selection.index, { shuffle: false, context: queueContext });
+      const started = getPlaybackView();
+      if (started.passive || started.queue !== selection.list) return;
+      const order = started.queueOrder;
+      // The audio can outlive this screen. Navigating away must not truncate
+      // the queue. A new play, edit, device or account ends this request.
+      const current = () => {
+        const view = getPlaybackView();
+        return isLatest() && !view.passive && view.queueOrder === order;
+      };
+      const finish = async (): Promise<void> => {
+        try {
+          const complete = await loadAllSongs(current);
+          if (current() && !getTransport().extendQueue?.(order, complete) && mounted.current) {
+            setFailed(true);
+          }
+        } catch {
+          if (current() && mounted.current) {
+            retryTail.current = () => void finish();
+            setFailed(true);
+          }
+        }
+      };
+      await finish();
+      return;
+    }
 
-  const handleRowPlay = useCallback(
-    (_song: Song, index: number) => {
-      haptics.tap();
-      markRecent();
-      getTransport().setQueue(visibleSongs, index, { context: queueContext });
-    },
-    [visibleSongs, markRecent, queueContext],
-  );
+    // Shuffle must draw from the full list. Cast and remote controllers
+    // receive a single complete replacement, as does the downloads filter.
+    const current = () => mounted.current && isLatest() &&
+      before.queue === getPlaybackView().queue && before.passive === getPlaybackView().passive &&
+      showOnlyDownloaded === (offlineApi?.getShowOnlyDownloaded() ?? false);
+    try {
+      const first = selected ?? (!shuffle ? visibleSongs[0] : undefined);
+      if (loadAllSongs && first) transport.warm?.(first);
+      const all = loadAllSongs ? await loadAllSongs(current) : visibleSongs;
+      if (!current()) return;
+      const reader = getDownloadStatusReader();
+      const selection = playlistSelection(
+        all,
+        loadAllSongs && showOnlyDownloaded ? (s) => reader.getStatus(s.id) === "done" : null,
+        selected,
+        index,
+      );
+      if (!selection) return;
+      if (recentEntry) recordRecentCollection(recentEntry);
+      getTransport().setQueue(selection.list, shuffle ? undefined : selection.index, {
+        ...(shuffle ? { shuffle: true } : {}),
+        context: queueContext,
+      });
+    } catch {
+      if (current()) setFailed(true);
+    } finally {
+      if (mounted.current && id === request.current) setPreparing(false);
+    }
+  }, [canResume, visibleSongs, loadAllSongs, offlineApi, showOnlyDownloaded, recentEntry, queueContext]);
 
-  const handleToggleOffline = useCallback(() => {
-    if (!offlineApi || !collectionKey) return;
-    void offlineApi.toggleOfflineCollection(collectionKey, songs);
-  }, [offlineApi, collectionKey, songs]);
+  const handlePlay = useCallback(() => void playCollection(false), [playCollection]);
+  const handleShuffle = useCallback(() => void playCollection(true), [playCollection]);
+  const handleRowPlay = useCallback((song: Song, index: number) => {
+    haptics.tap();
+    void playCollection(false, song, index);
+  }, [playCollection]);
+
+  const handleToggleOffline = useCallback(async () => {
+    if (!offlineApi || !collectionKey || preparingDownload) return;
+    setFailed(false);
+    try {
+      // Removing uses the persisted membership, even in airplane mode.
+      const current = () => mounted.current && offlineApi.isOfflineCollection(collectionKey) === isOffline;
+      let list = songs;
+      if (!isOffline && loadAllSongs) {
+        setPreparingDownload(true);
+        list = await loadAllSongs(current);
+        if (!current()) return;
+      }
+      setPreparingDownload(false);
+      await offlineApi.toggleOfflineCollection(collectionKey, list);
+    } catch {
+      if (mounted.current) setFailed(true);
+    } finally {
+      if (mounted.current) setPreparingDownload(false);
+    }
+  }, [offlineApi, collectionKey, preparingDownload, songs, isOffline, loadAllSongs]);
 
   /**
    * Fallback header estimate until onLayout reports: desktop derives it
@@ -427,14 +517,41 @@ export const CollectionScreen = ({
         onStartRadio={onStartRadio}
         onAdd={onAdd}
         addLabel={addLabel}
-        onToggleOffline={offlineApi && collectionKey ? handleToggleOffline : undefined}
+        onToggleOffline={offlineApi && collectionKey && (isOffline || songs.length > 0) ? handleToggleOffline : undefined}
         isOffline={isOffline}
-        offlineStatus={isOffline ? <CollectionDownloadProgress songs={songs} /> : null}
         isPlayingThisCollection={isPlayingThisCollection}
-        playLoading={playLoading}
+        playLoading={playLoading || preparing}
         menuItems={menuItems}
         secondarySlot={viewModeSlot}
       />
+      {failed || (hasMore && isError) ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            setFailed(false);
+            const retry = retryTail.current;
+            retryTail.current = null;
+            if (retry) retry();
+            else onRetry?.();
+          }}
+          style={{ marginHorizontal: 20, paddingVertical: 10 }}
+        >
+          <Text style={{ color: tokens.foreground }}>
+            {errorText ?? t("native.common.unknownError")} · {t("native.common.retry")}
+          </Text>
+        </Pressable>
+      ) : preparingDownload || (isOffline && hasMore) ? (
+        <Text style={{ marginHorizontal: 20, marginBottom: 10, color: tokens.mutedForeground }}>
+          {t("components.music.ActionBar.offlinePreparing")}
+        </Text>
+      ) : isOffline && collectionKey ? (
+        <CollectionDownloadProgress
+          songs={songs}
+          expectedCount={expectedDownloadCount}
+          waitingForWifi={offlineApi?.waitingForWifi?.(collectionKey)}
+          onRetry={() => void offlineApi?.retryCollection?.(collectionKey, songs)}
+        />
+      ) : null}
     </View>
   );
 
@@ -486,7 +603,7 @@ export const CollectionScreen = ({
           isLoadingMore ? <ListSkeleton rows={3} /> : null
         }
         emptyComponent={emptyComponent}
-        onEndReached={hasMore && !isLoadingMore ? onLoadMore : undefined}
+        onEndReached={hasMore && !isLoadingMore && !isError ? onLoadMore : undefined}
         onScrollOffset={handleScrollOffset}
         contentBottomPadding={bottomPadding}
       />

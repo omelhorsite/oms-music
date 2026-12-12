@@ -11,7 +11,7 @@
  * ChangePlaylistArtwork: the pick is center-cropped to a square and re-encoded
  * to JPEG under ~2 MB on the device before the multipart upload.
  */
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import {
@@ -28,7 +28,6 @@ import { useSessionStore } from "@/auth/session";
 import type { SongMenuItem } from "@/contracts/songMenu";
 import { playlistArtworkSource } from "@/domain/artwork";
 import { splitDuration, totalDuration } from "@/domain/format";
-import { useOfflinePlaylistIdentity } from "@/downloads/collections";
 import { isApiError } from "@/domain/api";
 import type { PlaylistId } from "@/domain/ids";
 import { sourceName } from "./sourceName";
@@ -52,6 +51,8 @@ import {
 } from "@/ui";
 import { ChangePlaylistArtwork, usePlaylistArtworkChange } from "./ChangePlaylistArtwork";
 import { CollectionScreen } from "./CollectionScreen";
+import { loadPlaylistSongs } from "./completePlaylist";
+import { getOfflineCollectionsApi, useOfflineCollectionsVersion } from "./offlineCollections";
 
 const arrayMove = <T,>(items: readonly T[], from: number, to: number): T[] => {
   const next = [...items];
@@ -66,7 +67,7 @@ export default function PlaylistScreen() {
   if (!Number.isInteger(playlistId) || playlistId <= 0) {
     return <Redirect href="/playlists" />;
   }
-  return <PlaylistBody playlistId={playlistId as PlaylistId} />;
+  return <PlaylistBody key={playlistId} playlistId={playlistId as PlaylistId} />;
 }
 
 const PlaylistBody = ({ playlistId }: { playlistId: PlaylistId }) => {
@@ -119,15 +120,44 @@ const PlaylistBody = ({ playlistId }: { playlistId: PlaylistId }) => {
   const rows = useMemo(() => songsQuery.data?.pages.flat() ?? [], [songsQuery.data]);
   const songs = useMemo(() => rows.map((r) => r.song), [rows]);
 
-  // Cache the identity while the network still answers, so a downloaded
-  // playlist can be listed offline instead of vanishing from the library.
-  useOfflinePlaylistIdentity(
-    playlist?.id ?? null,
-    playlist?.name ?? null,
-    playlist?.artwork_media_id ?? null,
-    songs.length,
-    playlist?.source_external_id ?? null,
-  );
+  useOfflineCollectionsVersion();
+  const offline = getOfflineCollectionsApi();
+  const pinned = offline?.isOfflineCollection(String(playlistId));
+  const needsAll = pinned || offline?.getShowOnlyDownloaded();
+  const { fetchNextPage, hasNextPage, isFetching, isError } = songsQuery;
+  // Sem as páginas seguintes a vista filtrada pode estar vazia e nunca
+  // atingir o fim do scroll. Uma descarga já ativa também precisa da lista.
+  useEffect(() => {
+    if (needsAll && hasNextPage && !isFetching && !isError) {
+      void fetchNextPage({ cancelRefetch: false });
+    }
+  }, [needsAll, hasNextPage, isFetching, isError, fetchNextPage]);
+
+  const loadAll = (isCurrent: () => boolean) => {
+    const { user, session } = useSessionStore.getState();
+    const account = user?.id ?? session?.user_id;
+    return loadPlaylistSongs(
+      playlistId,
+      songsQuery,
+      () => fetchNextPage({ cancelRefetch: false, throwOnError: true }),
+      () => {
+        const state = useSessionStore.getState();
+        return isCurrent() && state.status === "authed" && account === (state.user?.id ?? state.session?.user_id);
+      },
+    );
+  };
+
+  // Persist the identity only with a full, online count. Offline rows can
+  // be a subset while the rest is waiting for Wi-Fi.
+  const expectedCount = useMemo(() => {
+    if (pinned && !hasNextPage && rows.some((row) => row.id <= 0)) {
+      return offline?.collectionSize?.(String(playlistId));
+    }
+  }, [pinned, hasNextPage, rows, offline, playlistId]);
+  useEffect(() => {
+    if (!playlist || !pinned || !songsQuery.data || hasNextPage || rows.some((r) => r.id <= 0)) return;
+    offline?.rememberPlaylist?.(playlist, rows.length);
+  }, [playlist, pinned, songsQuery.data, hasNextPage, rows, offline]);
 
   const meta = useMemo(() => {
     const parts: string[] = [];
@@ -163,16 +193,23 @@ const PlaylistBody = ({ playlistId }: { playlistId: PlaylistId }) => {
     return parts.join(" • ");
   }, [songs, songsQuery.isLoading, songsQuery.hasNextPage, system, mirror, viaProvider, playlist, t, locale]);
 
-  const addedAtFor = useCallback(
-    (_song: Song, index: number) => rows[index]?.created_at,
+  // Filtered display indices are not positions in the full playlist.
+  const rowFor = useCallback(
+    (song: Song, index: number) => rows[index]?.song_id === song.id
+      ? rows[index]
+      : rows.find((row) => row.song_id === song.id),
     [rows],
+  );
+  const addedAtFor = useCallback(
+    (song: Song, index: number) => rowFor(song, index)?.created_at,
+    [rowFor],
   );
 
   // FR-50: row removal by JOIN-ROW id, optimistic in the mutation itself.
   const extraActionsFor = useCallback(
     (song: Song, index: number): SongMenuItem[] | undefined => {
       if (system) return undefined;
-      const row = rows[index];
+      const row = rowFor(song, index);
       // A row still on its way to the server has no join id to remove yet.
       if (!row || row.id <= 0) return undefined;
       return [
@@ -190,7 +227,7 @@ const PlaylistBody = ({ playlistId }: { playlistId: PlaylistId }) => {
         },
       ];
     },
-    [system, rows, removeMutation, playlistId],
+    [system, rowFor, removeMutation, playlistId],
   );
 
   // FR-50: reorder ONLY when every page is loaded; COMPLETE song-id array;
@@ -368,8 +405,10 @@ const PlaylistBody = ({ playlistId }: { playlistId: PlaylistId }) => {
             : undefined
         }
         hasMore={songsQuery.hasNextPage}
+        loadAllSongs={hasNextPage ? loadAll : undefined}
+        expectedDownloadCount={expectedCount}
         isLoadingMore={songsQuery.isFetchingNextPage}
-        onLoadMore={() => void songsQuery.fetchNextPage()}
+        onLoadMore={() => void fetchNextPage({ cancelRefetch: false })}
       />
       <ConfirmDialog
         visible={confirmDelete}

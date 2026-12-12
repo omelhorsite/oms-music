@@ -37,6 +37,8 @@ export const Slider = ({
   thumbSize = 12,
   disabled = false,
   accessibilityLabel,
+  accessibilityText,
+  accessibilityStep = 0.05,
 }: SliderProps) => {
   const { tokens } = useTheme();
   const widthRef = useRef(0);
@@ -112,9 +114,16 @@ export const Slider = ({
   return (
     <GestureDetector gesture={gesture}>
       <View
+        accessible
         accessibilityRole="adjustable"
+        accessibilityState={{ disabled }}
+        accessibilityActions={disabled ? [] : [{ name: "increment" }, { name: "decrement" }]}
+        onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+          if (disabled || (actionName !== "increment" && actionName !== "decrement")) return;
+          onCommit(clamp01(shown + (actionName === "increment" ? accessibilityStep : -accessibilityStep)));
+        }}
         accessibilityLabel={accessibilityLabel}
-        accessibilityValue={{ min: 0, max: 100, now: Math.round(shown * 100) }}
+        accessibilityValue={{ text: accessibilityText ?? Math.round(shown * 100) + "%" }}
         onLayout={(event: LayoutChangeEvent) => {
           widthRef.current = event.nativeEvent.layout.width;
         }}

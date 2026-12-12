@@ -61,9 +61,13 @@ export const SNAPSHOT_SOFT_LIMIT_CHARS = 2_500_000;
 const matches = (prefixes: readonly (readonly string[])[], queryKey: readonly unknown[]): boolean =>
   prefixes.some((prefix) => prefix.every((seg, i) => queryKey[i] === seg));
 
-export const shouldPersist = (queryKey: readonly unknown[], withSongLists = true): boolean =>
-  matches(PERSIST_PREFIXES, queryKey) ||
-  (withSongLists && matches(SONG_LIST_PREFIXES, queryKey) && queryKey[1] !== "membership");
+export const shouldPersist = (queryKey: readonly unknown[], withSongLists = true): boolean => {
+  // A new search can produce dozens of pages. None paint the initial screen.
+  const filters = queryKey[2];
+  if (queryKey[1] === "list" && filters && typeof filters === "object" && "search" in filters) return false;
+  return matches(PERSIST_PREFIXES, queryKey) ||
+    (withSongLists && matches(SONG_LIST_PREFIXES, queryKey) && queryKey[1] !== "membership");
+};
 
 /**
  * The memo now lives in auth/lastUser.ts, written on EVERY platform.
@@ -142,7 +146,13 @@ const scheduleWrite = (): void => {
 
 /** Start mirroring cache changes to disk. Call ONCE, after hydration. */
 export const startQueryCachePersistence = (): void => {
-  queryClient.getQueryCache().subscribe(scheduleWrite);
+  queryClient.getQueryCache().subscribe((event) => {
+    // Observer churn, progress notifications and ephemeral searches must not
+    // trigger a full synchronous snapshot of the library.
+    if (event.type !== "removed" && !(event.type === "updated" &&
+      (event.action.type === "success" || event.action.type === "setState"))) return;
+    if (shouldPersist(event.query.queryKey)) scheduleWrite();
+  });
   // Logout wipes the snapshot BEFORE the cache reset lands back on disk:
   // the next user must never hydrate the previous user's library.
   registerLogoutTask(() => {

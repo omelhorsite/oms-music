@@ -3,7 +3,7 @@
 #
 # É ASSIM que este site vai a produção, e não por wrangler: music.omelhorsite.pt
 # é o website `oms-music` da plataforma osnosite (raw_publish), o conteúdo vive
-# no branch `oms-music` de github.com/afonsopc/osnosite-codebases (pasta _site/),
+# no branch `oms-music` de github.com/omelhorsite/osnosite-codebases (pasta _site/),
 # e a plataforma é que corta a release e faz o deploy para o Pages.
 #
 #   ./scripts/publish-osnosite.sh ["notas da release"]
@@ -20,7 +20,7 @@ set -euo pipefail
 
 SLUG="oms-music"
 BRANCH="oms-music"
-REPO="https://github.com/afonsopc/osnosite-codebases"
+REPO="https://github.com/omelhorsite/osnosite-codebases"
 NOTES="${1:-publish-osnosite.sh $(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"

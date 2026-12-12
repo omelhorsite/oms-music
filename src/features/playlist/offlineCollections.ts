@@ -8,12 +8,18 @@
  * DownloadStatusContext defaults to a no-op.
  */
 import { useSyncExternalStore } from "react";
+import type { Playlist } from "@/domain/playlist";
 import type { Song } from "@/domain/song";
 
 export interface OfflineCollectionsApi {
   /** Key: `'<playlistId>'` or `albumKey(artistSlug, album)` (FR-87). */
   isOfflineCollection(key: string): boolean;
   toggleOfflineCollection(key: string, songs: Song[]): Promise<void>;
+  collectionSize?(key: string): number;
+  memberships?(): ReadonlyMap<string, readonly string[]>;
+  retryCollection?(key: string, songs: Song[]): Promise<void>;
+  waitingForWifi?(key: string): boolean;
+  rememberPlaylist?(playlist: Playlist, count: number): void;
   /** FR-93 `showOnlyDownloaded`; collection screens filter + suppress reorder. */
   getShowOnlyDownloaded(): boolean;
   /** ONE coarse subscription for both the collection set and the filter flag. */

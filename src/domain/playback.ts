@@ -5,9 +5,8 @@ export type LoopMode = "none" | "one" | "all";
 /**
  * De onde a fila NASCEU: a colecção que o utilizador carregou (playlist,
  * álbum, mix, Gostadas, rádio). null quando a fila veio de uma música
- * escolhida à unidade (pesquisa, uma linha do Início, o assistente). Só o
- * Início lê isto (lib/playContext): uma música tocada de DENTRO de uma
- * playlist não é uma escolha deliberada do álbum dela (dono, 2026-09-17).
+ * escolhida à unidade (pesquisa, uma linha do Início, o assistente).
+ * Identifica a origem tanto para a retoma como para as marcas do Início.
  */
 export interface QueueContext {
   kind: "playlist" | "album" | "liked" | "mix" | "radio";
@@ -47,6 +46,7 @@ export interface PlaybackSnapshot {
   position: number;
   paused: boolean;
   queue: string[];
+  queue_context?: QueueContext | null;
   queue_index: number;
   queue_order: number[];
   loop_mode: LoopMode; // default "all"

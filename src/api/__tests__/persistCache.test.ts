@@ -22,6 +22,12 @@ describe("shouldPersist", () => {
     expect(shouldPersist(["playlists", "list"])).toBe(true);
     expect(shouldPersist(["playEvents", "recent"])).toBe(true);
   });
+  test("as páginas de pesquisa ficam em memória sem aumentar a cache do arranque", () => {
+    for (const kind of ["albums", "playlists", "artists"]) {
+      expect(shouldPersist([kind, "list", { search: "céu" }, "pages"])).toBe(false);
+      expect(shouldPersist([kind, "list", { scope: "all" }])).toBe(true);
+    }
+  });
   test("músicas de uma playlist, mas não a pertença", () => {
     expect(shouldPersist(["playlistSongs", 12])).toBe(true);
     expect(shouldPersist(["playlistSongs", "membership", 3])).toBe(false);

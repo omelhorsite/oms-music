@@ -1,23 +1,8 @@
-/**
- * Library warm-up (local-first, owner request 2026-08-10 "optimistic na app
- * toda"): a few seconds after sign-in the app quietly prefetches everything a
- * tap is likely to land on - the playlists WITH their first page of songs,
- * the liked ids, the library rosters, the recently played albums with their
- * tracks, the mixes - plus the artwork bitmaps for all of it. Combined with
- * the disk-persisted query cache (persistCache.ts) this makes both the
- * current session and the NEXT boot answer from local state, with the
- * network only revalidating behind the paint.
- *
- * Discipline:
- *  - every prefetch goes through queryClient.prefetchQuery with the SAME key
- *    its hook uses, so it lands exactly where the screens read;
- *  - staleTime applies: anything a mounted screen already fetched is skipped
- *    for free, and one warm sweep never repeats within its freshness window;
- *  - requests run SEQUENTIALLY with a gap - a warm-up must never compete
- *    with the live stream or the rate bucket (600/min authed);
- *  - one run per sign-in, kicked off after the boot screens settle;
- *  - failures are silent: a warm-up is an optimization, never an error.
- */
+/** One bounded, cancellable warm-up per confirmed session. */
+import NetInfo from "@react-native-community/netinfo";
+import { isOfflineNow } from "@/contracts/offlineFallback";
+import { getRecentCollections } from "@/lib/recentCollections";
+import { playerStore } from "@/player/store";
 import { useSessionStore } from "@/auth/session";
 import {
   prefetchArtwork,
@@ -25,13 +10,12 @@ import {
   resetArtworkPrefetch,
   warmHomeArtwork,
 } from "./artworkPrefetch";
-import { listAllArtists } from "./queries/artists";
 import { listLikedIds } from "./queries/likedSongs";
 import { listMixes } from "./queries/mixes";
 import { listRecentAlbums, type RecentlyPlayedAlbum } from "./queries/playEvents";
 import { listPlaylists, playlistsListKey } from "./queries/playlists";
 import { listPlaylistSongsPage } from "./queries/playlistSongs";
-import { listAlbumSongs, listAlbums } from "./queries/songs";
+import { listAlbumSongs } from "./queries/songs";
 import { keys } from "./queryKeys";
 import { queryClient } from "./queryClient";
 import type { Playlist } from "@/domain/playlist";
@@ -45,7 +29,7 @@ const RECENT_ALBUMS_LIMIT = 12;
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-const warmLibrary = async (): Promise<void> => {
+const warmLibrary = async (active: () => boolean): Promise<void> => {
   const qc = queryClient;
   const steps: (() => Promise<unknown>)[] = [];
 
@@ -70,27 +54,19 @@ const warmLibrary = async (): Promise<void> => {
       queryFn: () => listRecentAlbums(RECENT_ALBUMS_LIMIT),
     }),
   );
-  steps.push(() =>
-    qc.prefetchQuery({
-      queryKey: keys.albums.list({ scope: "all" }),
-      queryFn: () => listAlbums({}),
-    }),
-  );
-  steps.push(() =>
-    qc.prefetchQuery({
-      queryKey: keys.artists.list({ scope: "all", order: "name:asc" }),
-      queryFn: () => listAllArtists(),
-    }),
-  );
-
   for (const step of steps) {
+    if (!active()) return;
     await step().catch(() => undefined);
     await sleep(STEP_GAP_MS);
   }
 
-  // Depth second: the first page of every playlist, the tracks of the albums
-  // you actually played - the places a tap lands next.
-  const playlists = qc.getQueryData<Playlist[]>(playlistsListKey()) ?? [];
+  if (!active()) return;
+  const byId = new Map((qc.getQueryData<Playlist[]>(playlistsListKey()) ?? []).map((p) => [String(p.id), p]));
+  const playlists = getRecentCollections()
+    .filter((entry) => entry.kind === "playlist")
+    .map((entry) => byId.get(entry.key))
+    .filter((p): p is Playlist => !!p)
+    .slice(0, 3);
   const recents =
     qc.getQueryData<RecentlyPlayedAlbum[]>(keys.playEvents.recentAlbums(RECENT_ALBUMS_LIMIT)) ??
     [];
@@ -105,6 +81,7 @@ const warmLibrary = async (): Promise<void> => {
   warmHomeArtwork();
 
   for (const playlist of playlists) {
+    if (!active()) return;
     await qc
       .prefetchInfiniteQuery({
         queryKey: keys.playlistSongs(playlist.id),
@@ -115,7 +92,8 @@ const warmLibrary = async (): Promise<void> => {
     await sleep(STEP_GAP_MS);
   }
 
-  for (const album of recents) {
+  for (const album of recents.slice(0, 3)) {
+    if (!active()) return;
     if (!album.album) continue;
     await qc
       .prefetchQuery({
@@ -127,26 +105,28 @@ const warmLibrary = async (): Promise<void> => {
   }
 };
 
-let warmedForUser: string | null = null;
-
-/** Called by boot/wireup: one background sweep per sign-in. */
 export const registerLibraryWarmup = (): void => {
-  // The artwork half installs itself here rather than through its own wireup
-  // entry: it has no provider, no slot and no React, and it is only ever
-  // useful once there is a session to warm for.
   registerArtworkPrefetch();
-
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let previous: string | null = null;
+  let generation = 0;
   const maybeWarm = (): void => {
     const state = useSessionStore.getState();
-    if (state.status !== "authed") return;
-    const userId = state.user?.id ?? state.session?.user_id ?? "unknown";
-    if (warmedForUser === userId) return;
-    // A different user's covers have nothing to do with this one's, and the
-    // attempted-set would otherwise suppress every warm on an account switch.
-    if (warmedForUser !== null) resetArtworkPrefetch();
-    warmedForUser = userId;
-    setTimeout(() => {
-      void warmLibrary().catch(() => undefined);
+    const id = state.status === "authed" && !state.offlineBoot && !state.verifying
+      ? state.user?.id ?? state.session?.user_id ?? null : null;
+    if (previous === id) return;
+    previous = id;
+    const run = ++generation;
+    clearTimeout(timer);
+    resetArtworkPrefetch();
+    if (!id) return;
+    const active = () => generation === run && !isOfflineNow() && !playerStore.getState().buffering;
+    timer = setTimeout(() => {
+      if (!active()) return;
+      void NetInfo.fetch().then((net) => {
+        if (!active() || !net.isConnected || net.type === "cellular" || net.details?.isConnectionExpensive) return;
+        return warmLibrary(active);
+      }).catch(() => undefined);
     }, START_DELAY_MS);
   };
   useSessionStore.subscribe(maybeWarm);

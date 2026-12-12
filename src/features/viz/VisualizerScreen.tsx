@@ -66,6 +66,8 @@ const VizScrub = () => {
       </View>
       <Slider
         value={fraction}
+        accessibilityStep={duration > 0 ? 10 / duration : 0}
+        accessibilityText={formatDuration(shown) + " / " + formatDuration(duration)}
         accessibilityLabel={t("native.player.progress")}
         disabled={duration <= 0}
         height={4}
