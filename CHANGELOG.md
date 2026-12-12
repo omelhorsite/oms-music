@@ -6,6 +6,8 @@ O que entra vai para "Por lançar"; o bump dá-lhe o número.
 
 ## Por lançar
 
+- Corrigido o fecho imediato da primeira build 2.1.4 do TestFlight ao abrir a app no iPhone.
+
 ## 2.1.4 (2026-12-12)
 
 - O Início tem um disco em destaque, atalhos que podes fixar e acesso ao histórico. A capa de Músicas Gostadas ganhou um coração amarelo preenchido.

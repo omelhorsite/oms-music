@@ -50,17 +50,6 @@ const STATUS_INTERVAL_MS = 250;
  */
 const SHOW_LOCK_SCREEN_SEEK_BUTTONS = false;
 
-type TrackCommand = "next" | "previous";
-let androidTrackHandler: (command: TrackCommand) => void = () => {};
-
-/**
- * Where the Android notification's previous/next go (register.ts routes them
- * through contracts/transport, like the iOS oms-native events).
- */
-export const setAndroidTrackCommandHandler = (handler: (command: TrackCommand) => void): void => {
-  androidTrackHandler = handler;
-};
-
 /**
  * How far the blend may sit from the muted reference clock before both stems
  * are re-paired onto it. Comfortably above the mixer's own start latency (the
@@ -121,7 +110,9 @@ const createInertPrerenderAdapter = (): AudioAdapter => ({
   // `custom` mode reports itself unsupported exactly like a mixerless build.
 });
 
-export const createExpoAudioAdapter = (): AudioAdapter => {
+export const createExpoAudioAdapter = (
+  onRemoteTrackCommand: (kind: "next" | "previous") => void,
+): AudioAdapter => {
   if (typeof window === "undefined") return createInertPrerenderAdapter();
   const player: AudioPlayer = createAudioPlayer(null, {
     updateInterval: STATUS_INTERVAL_MS,
@@ -157,7 +148,7 @@ export const createExpoAudioAdapter = (): AudioAdapter => {
           }
         ).addListener("remoteCommand", (payload) => {
           if (payload?.command === "next" || payload?.command === "previous") {
-            androidTrackHandler(payload.command);
+            onRemoteTrackCommand(payload.command);
           }
         })
       : null;
