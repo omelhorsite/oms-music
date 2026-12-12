@@ -15,6 +15,8 @@
  */
 import React from "react";
 import { Animated, Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
+import { LikeButton } from "@/features/player/LikeButton";
+import { Reveal } from "@/ui/motion";
 import { MusicSignal } from "@/ui/MusicSignal";
 import { useLikedIds, useToggleLike } from "@/api/queries/likedSongs";
 import { setPlayerMode } from "@/features/player/mode";
@@ -149,7 +151,7 @@ export const MiniPlayer = ({ attachedTop = false }: { attachedTop?: boolean }) =
             contentFit="cover"
           />
         )}
-        <View style={{ flex: 1, minWidth: 0, marginHorizontal: 12 }}>
+        <Reveal key={song.id} distance={9} duration={310} style={{ flex: 1, minWidth: 0, marginHorizontal: 12 }}>
           <Text
             numberOfLines={1}
             style={{ color: tokens.foreground, fontSize: 15, fontWeight: "600" }}
@@ -164,19 +166,16 @@ export const MiniPlayer = ({ attachedTop = false }: { attachedTop?: boolean }) =
               {artistsLine}
             </Text>
           ) : null}
-        </View>
+        </Reveal>
         {width >= 320 ? <MusicSignal playing={playing} size={width < 350 ? 22 : 28} /> : null}
         {Platform.OS === "ios" ? (
           width >= 365 && !song.jam_song && !isDjClip(song) ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={t(liked ? "components.music.BottomBar.unlike" : "components.music.BottomBar.like")}
-              disabled={toggleLike.isPending} onPress={(event) => {
-                event.stopPropagation();
+            <LikeButton liked={liked} size={20} disabled={toggleLike.isPending}
+              onPress={() => {
                 haptics.select();
                 toggleLike.mutate({ songId: song.id, liked });
               }}
-              style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
-              <Icon name="heart" size={20} color={liked ? ACCENT[scheme].ink : tokens.foreground} filled={liked} />
-            </Pressable>
+            />
           ) : null
         ) : CastButton ? <CastButton /> : null}
         <Pressable

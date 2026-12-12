@@ -29,6 +29,7 @@ import {
   View,
 } from "react-native";
 import { useRouter, type Href } from "expo-router";
+import { LikeButton } from "./LikeButton";
 import { useLikedIds, useToggleLike } from "@/api/queries/likedSongs";
 import { getTransport } from "@/contracts/transport";
 import { songArtworkSource } from "@/domain/artwork";
@@ -64,7 +65,6 @@ import { Slider } from "./Slider";
 import { PlayerModeBar } from "./controls";
 
 const NP = "components.music.NowPlayingSheet";
-const BB = "components.music.BottomBar";
 const K = "native.player";
 
 /**
@@ -350,11 +350,9 @@ export default function NowPlayingBody() {
               biblioteca, e nao ha nada la dentro que lhe sirva. */}
           {isDjClip(song) ? null : (
             <>
-              <GhostIconButton
-                icon="heart"
-                active={liked}
-                filled={liked}
-                accessibilityLabel={liked ? t(`${BB}.unlike`) : t(`${BB}.like`)}
+              <LikeButton
+                liked={liked}
+                disabled={toggleLike.isPending}
                 size={24}
                 onPress={() => {
                   if (!liked) haptics.success();
