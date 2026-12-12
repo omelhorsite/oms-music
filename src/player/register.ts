@@ -19,7 +19,7 @@ import { rememberPlay, registerPlayHistory } from "./playHistory";
 import type { Song } from "@/domain/song";
 import { noteSongPlayed } from "@/lib/playContext";
 import { PlayerEngineImpl } from "./engine";
-import { createExpoAudioAdapter, setAndroidTrackCommandHandler } from "./expoAudioAdapter";
+import { createExpoAudioAdapter } from "./expoAudioAdapter";
 import { createListenerSettingsPersistence } from "./persistence";
 import { publishLockScreen, routeRemoteCommand, setRemoteTrackRouter } from "./lockScreen";
 import { playerStore } from "./store";
@@ -70,10 +70,13 @@ export const registerPlayerEngine = (): PlayerEngineImpl => {
   setStemMixer(getNativeStemMixer());
 
   registerPlayHistory();
+  // Pass the same handler directly to each platform. Metro strips the
+  // Android listener on iOS, so there must be no separate global setter.
+  const onRemoteTrackCommand = (kind: "next" | "previous") => routeRemoteCommand({ kind });
   let adapter: AudioAdapter | null = null;
   const created = new PlayerEngineImpl({
     createPlayer: () => {
-      adapter = createExpoAudioAdapter();
+      adapter = createExpoAudioAdapter(onRemoteTrackCommand);
       return adapter;
     },
     resolveDataUrl: (mediaId) => oms().media.dataUrl(mediaId),
@@ -102,13 +105,7 @@ export const registerPlayerEngine = (): PlayerEngineImpl => {
   // land on routeRemoteCommand, which dispatches through contracts/transport,
   // so on a controller device they advance the ACTIVE device. Inert wherever
   // the native module is absent (Android, web, Expo Go).
-  // Android: the same two commands come from our expo-audio patch.
-  setAndroidTrackCommandHandler((kind) => routeRemoteCommand({ kind }));
-  setRemoteTrackRouter(
-    createRemoteTrackRouter(getRemoteTrackCommands(), (kind) => {
-      routeRemoteCommand({ kind });
-    }),
-  );
+  setRemoteTrackRouter(createRemoteTrackRouter(getRemoteTrackCommands(), onRemoteTrackCommand));
 
   // Logout / auth loss: stop the audio, drop the previous user's queue and
   // clear the lock screen. Runs even when DELETE /sessions/current fails.

@@ -17,12 +17,13 @@
  * createWebAudioAdapter, same story as the native file's
  * createInertPrerenderAdapter.
  */
-import { routeRemoteCommand } from "./lockScreen";
 import type { AudioAdapter } from "./types";
 import { setMainWebMedia } from "./webMainMedia";
 import { createWebAudioAdapter, installAutoplayUnlock } from "./webAudioAdapter";
 
-export const createExpoAudioAdapter = (): AudioAdapter => {
+export const createExpoAudioAdapter = (
+  onRemoteTrackCommand: (kind: "next" | "previous") => void,
+): AudioAdapter => {
   // First user gesture unlocks the origin's autoplay with a 0-sample silent
   // WAV (docs/api-social-jams.md documents the same trick in the old web
   // client's jam join tap), demoting the blocked-autoplay affordance to the
@@ -33,12 +34,7 @@ export const createExpoAudioAdapter = (): AudioAdapter => {
     // through the transport seam so a controller tab advances the ACTIVE
     // device (FR-63 parity with oms-native on iOS) - unlike expo-audio's
     // web controller, which maps nexttrack/previoustrack onto +-10 s seeks.
-    onRemoteTrackCommand: (kind) => routeRemoteCommand({ kind }),
+    onRemoteTrackCommand,
     onMainMedia: setMainWebMedia,
   });
 };
-
-/** Android-only (patched expo-audio notification); nothing to wire on the web. */
-export const setAndroidTrackCommandHandler = (
-  _handler: (command: "next" | "previous") => void,
-): void => {};
