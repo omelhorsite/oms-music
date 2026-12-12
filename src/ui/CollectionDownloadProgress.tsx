@@ -1,43 +1,59 @@
-/**
- * "12 de 40" next to a collection's download toggle while its songs are
- * still arriving (owner report 2026-11-09: the toggle changed icon and
- * nothing else said a download was running). LEAF subscription on the
- * coarse channel only - transitions, throttled to ~4 Hz - so a running
- * download re-renders this one label, never the collection screen (freeze
- * report 2026-08-14). Renders nothing once every song is done.
- */
+/** Only this leaf listens for download transitions. The compact artist
+ * action bar gets a counter. Playlists also have room for state and retry. */
 import React from "react";
-import { Text } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import type { Song } from "@/domain/song";
 import { useT } from "@/i18n";
 import { useTheme } from "@/theme/provider";
 import { summarizeDownloads, useDownloadStatusVersion } from "./downloadStatus";
 
-export const CollectionDownloadProgress = ({ songs }: { songs: readonly Song[] }) => {
+interface Props {
+  songs: readonly Song[];
+  waitingForWifi?: boolean;
+  onRetry?: () => void;
+  expectedCount?: number;
+}
+
+export const CollectionDownloadProgress = ({ songs, waitingForWifi, onRetry, expectedCount }: Props) => {
   const { tokens, ink } = useTheme();
   const t = useT();
   useDownloadStatusVersion();
   const ids = songs.filter((song) => !song.jam_song).map((song) => song.id);
   const summary = summarizeDownloads(ids);
-  if (summary.total === 0 || summary.done === summary.total) return null;
-  const failedOnly = summary.pending === 0 && summary.error > 0;
-  return (
+  const total = Math.max(summary.total, expectedCount ?? 0);
+  const complete = summary.done === total;
+  if (total === 0 || (complete && !onRetry)) return null;
+  const failed = summary.pending === 0 && summary.error > 0;
+  const message = complete
+    ? t("components.music.ActionBar.offlineReady")
+    : waitingForWifi
+      ? t("components.music.ActionBar.offlineWifi")
+      : failed
+        ? t("components.music.ActionBar.offlineFailed", { count: summary.error })
+        : t("components.music.ActionBar.offlineProgress", { done: summary.done, total });
+  const label = (
     <Text
       accessibilityLiveRegion="polite"
       style={{
-        color: failedOnly ? ink.destructive : tokens.mutedForeground,
+        color: failed ? ink.destructive : tokens.mutedForeground,
         fontSize: 13,
         fontVariant: ["tabular-nums"],
-        marginLeft: -4,
+        marginLeft: onRetry ? 0 : -4,
       }}
       numberOfLines={1}
     >
-      {failedOnly
-        ? t("components.music.ActionBar.offlineFailed", { count: summary.error })
-        : t("components.music.ActionBar.offlineProgress", {
-            done: summary.done,
-            total: summary.total,
-          })}
+      {message}
     </Text>
+  );
+  if (!onRetry) return label;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginHorizontal: 20, marginBottom: 10 }}>
+      {label}
+      {!complete && !waitingForWifi && !summary.pending && summary.total === total ? (
+        <Pressable hitSlop={10} accessibilityRole="button" onPress={onRetry}>
+          <Text style={{ color: tokens.foreground, fontWeight: "600", fontSize: 13 }}>{t("native.common.retry")}</Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 };

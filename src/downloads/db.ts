@@ -416,3 +416,29 @@ export const listCollectionSongKeys = (db: SQLiteDatabase, collectionKey: string
 export const deleteCollectionSongs = (db: SQLiteDatabase, collectionKey: string): void => {
   db.runSync("DELETE FROM offline_collection_songs WHERE collection_key = ?", [collectionKey]);
 };
+
+/** Check persisted ownership once per removal, including unopened playlists. */
+export const unsharedCollectionSongs = (db: SQLiteDatabase, key: string): SongKey[] =>
+  db.getAllSync<{ song_key: SongKey }>(
+    `SELECT song_key FROM offline_collection_songs WHERE collection_key = ?
+     EXCEPT
+     SELECT other.song_key FROM offline_collection_songs other
+       JOIN offline_collections c ON c.key = other.collection_key
+      WHERE other.collection_key <> ?`,
+    [key, key],
+  ).map((row) => row.song_key);
+
+/** A single read for the library when the set of saved collections changes. */
+export const collectionMemberships = (db: SQLiteDatabase): Map<string, SongKey[]> => {
+  const result = new Map<string, SongKey[]>();
+  const members = db.getAllSync<{ collection_key: string; song_key: SongKey }>(
+    `SELECT m.collection_key, m.song_key FROM offline_collection_songs m
+       JOIN offline_collections c ON c.key = m.collection_key`,
+  );
+  for (const { collection_key: key, song_key: songKey } of members) {
+    const list = result.get(key);
+    if (list) list.push(songKey);
+    else result.set(key, [songKey]);
+  }
+  return result;
+};

@@ -51,7 +51,7 @@ export interface PlayerEngine {
   patchQueueSong(songId: SongId, patch: Partial<Song>): void; // cause "patch": never restarts
   adoptSnapshot(
     s: QueueState,
-    opts: { position: number; paused: boolean; cause: "hydration" | "activation" },
+    opts: { position: number; paused: boolean; cause: "hydration" | "activation"; context?: QueueContext | null },
   ): void;
   // transport
   play(): void;

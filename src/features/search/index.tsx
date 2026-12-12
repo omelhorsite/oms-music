@@ -9,13 +9,17 @@
  * desenha campo nenhum: é o destino "ver todos os resultados", guiado só
  * pelo parâmetro `query` do URL.
  *
- * Tocar numa música SUBSTITUI a fila por essa música e toca; artistas,
- * álbuns e playlists abrem (FR-32).
+ * Tocar numa música (linha, melhor resultado ou sugestão) faz o mesmo nos
+ * três sítios, ver `playActions.ts`: toca essa música, ou propõe-na numa Jam
+ * que aceita propostas; "Tocar a seguir" junta sem perder a fila e "Tocar
+ * resultados" é a acção explícita da lista. Artistas, álbuns e playlists
+ * abrem (FR-32).
  *
  * Redesenho 2026-11-04: um campo limpo, secções com `SectionLabel`, músicas
  * em linhas, artistas/álbuns/playlists com capas grandes, esqueleto enquanto
  * pesquisa, estados de vazio, sem resultados e erro.
  */
+import { onAccountChange } from "@/lib/accountScope";
 import React, { memo, useCallback, useMemo, useRef, useState } from "react";
 import {
   Keyboard,
@@ -34,7 +38,6 @@ import {
   useSearchAlbums,
   useSearchSongs,
 } from "@/api/queries/songs";
-import { getTransport } from "@/contracts/transport";
 import {
   artistImageSource,
   playlistArtworkSource,
@@ -69,6 +72,7 @@ import { usePlaybackView } from "@/remote/mirror";
 import { useTheme } from "@/theme/provider";
 import {
   ArtworkImage,
+  ErrorState,
   FilterPills,
   Icon,
   PlayFab,
@@ -81,6 +85,7 @@ import {
   ListSkeleton,
   PageState,
   SectionLabel,
+  TextButton,
   pageType,
   useGutter,
 } from "@/ui/page";
@@ -89,13 +94,17 @@ import {
   buildSuggestions,
   deriveArtistEntries,
   pickTopResult,
+  resolveSearchView,
   toAlbumHits,
   type SearchAlbumHit,
   type SearchArtistEntry,
   type SearchFilter,
+  type SearchKind,
+  type SearchKindStates,
   type SearchSuggestion,
   type TopResult,
 } from "./results";
+import { useSearchPlayback } from "./playback";
 import { useDebounced } from "./useDebounced";
 
 const FILTERS: SearchFilter[] = [
@@ -105,6 +114,30 @@ const FILTERS: SearchFilter[] = [
   "albums",
   "artists",
 ];
+
+/** O "tentar de novo" do esqueleto (demora demais) repete as quatro. */
+const ALL_KINDS: SearchKind[] = ["songs", "artists", "albums", "playlists"];
+
+/** Frases por filtro: vazio, falha e "ver o que há noutro tipo". */
+const EMPTY_LABEL: Record<Exclude<SearchFilter, "all">, string> = {
+  songs: "components.music.Search.noSongsFor",
+  playlists: "components.music.Search.noPlaylistsFor",
+  albums: "components.music.Search.noAlbumsFor",
+  artists: "components.music.Search.noArtistsFor",
+};
+const FAILED_LABEL: Record<SearchFilter, string> = {
+  all: "components.music.Search.searchFailed",
+  songs: "components.music.Search.failedSongs",
+  playlists: "components.music.Search.failedPlaylists",
+  albums: "components.music.Search.failedAlbums",
+  artists: "components.music.Search.failedArtists",
+};
+const ALTERNATIVE_LABEL: Record<Exclude<SearchFilter, "all">, string> = {
+  songs: "components.music.Search.seeSongs",
+  playlists: "components.music.Search.seePlaylists",
+  albums: "components.music.Search.seeAlbums",
+  artists: "components.music.Search.seeArtists",
+};
 
 /** Músicas na vista "Tudo"; o resto está no filtro Músicas. */
 const SONGS_IN_ALL = 4;
@@ -256,10 +289,13 @@ const TopResultBlock = ({
   top,
   onOpen,
   onPlay,
+  onPlayNext,
 }: {
   top: TopResult;
   onOpen: () => void;
   onPlay?: () => void;
+  /** "Tocar a seguir": só para músicas. */
+  onPlayNext?: () => void;
 }) => {
   const { tokens } = useTheme();
   const t = useT();
@@ -368,15 +404,27 @@ const TopResultBlock = ({
           </Text>
         ) : null}
         {onPlay ? (
-          <View style={{ marginTop: 8, alignSelf: "flex-start" }}>
+          <View
+            style={{
+              marginTop: 8,
+              alignSelf: "flex-start",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 12,
+            }}
+          >
+            {/* O haptics e a regra (Jam, fila) vêm do `onPlay`: uma só acção. */}
             <PlayFab
-              onPress={() => {
-                haptics.tap();
-                onPlay();
-              }}
+              onPress={onPlay}
               size={44}
               accessibilityLabel={t("components.music.Search.play")}
             />
+            {onPlayNext ? (
+              <TextButton
+                label={t("components.music.Search.playNext")}
+                onPress={onPlayNext}
+              />
+            ) : null}
           </View>
         ) : null}
       </View>
@@ -464,6 +512,7 @@ export default function SearchScreen() {
   );
   const [filter, setFilter] = useState<SearchFilter>("all");
   const [recents, setRecents] = useState<string[]>(() => readRecentSearches());
+  React.useEffect(() => onAccountChange(() => setRecents(readRecentSearches())), []);
   const debounced = useDebounced(input);
 
   // Uma ligação pode chegar com o ecrã já montado (FR-20): ajustar o estado
@@ -521,14 +570,40 @@ export default function SearchScreen() {
     [likedIdsQuery.data],
   );
 
-  const queries = [songsQuery, artistsQuery, albumsQuery, playlistsQuery];
-  const isLoading = enabled && queries.some((q) => q.isLoading);
-  const allFailed = enabled && queries.every((q) => q.isError);
-  const retryAll = (): void => {
-    for (const q of queries) void q.refetch();
+  const queries = {
+    songs: songsQuery,
+    artists: artistsQuery,
+    albums: albumsQuery,
+    playlists: playlistsQuery,
   };
-  const localHits =
-    songs.length + artists.length + albums.length + playlists.length;
+  const isLoading = enabled && Object.values(queries).some((q) => q.isLoading);
+  /** Cada pesquisa por tipo, para o vazio/erro/carregamento do filtro activo. */
+  const kindStates: SearchKindStates = {
+    songs: {
+      count: songs.length,
+      loading: enabled && songsQuery.isLoading,
+      error: enabled && songsQuery.isError && !songsQuery.isFetchNextPageError,
+    },
+    artists: {
+      count: artists.length,
+      loading: enabled && artistsQuery.isLoading,
+      error: enabled && artistsQuery.isError && !artistsQuery.isFetchNextPageError,
+    },
+    albums: {
+      count: albums.length,
+      loading: enabled && albumsQuery.isLoading,
+      error: enabled && albumsQuery.isError && !albumsQuery.isFetchNextPageError,
+    },
+    playlists: {
+      count: playlists.length,
+      loading: enabled && playlistsQuery.isLoading,
+      error: enabled && playlistsQuery.isError && !playlistsQuery.isFetchNextPageError,
+    },
+  };
+  /** Só repete o que falhou (os outros já responderam). */
+  const retryKinds = (kinds: SearchKind[]): void => {
+    for (const kind of kinds) void queries[kind].refetch();
+  };
 
   const top = useMemo(
     () =>
@@ -573,13 +648,14 @@ export default function SearchScreen() {
     submit(value);
   };
 
-  const playSongList = useCallback((list: Song[], index: number): void => {
-    haptics.tap();
-    getTransport().setQueue(list, index, { shuffle: false });
-  }, []);
+  // Uma acção para a linha, o melhor resultado e a sugestão (playActions).
+  const playback = useSearchPlayback();
   const playSongAt = useCallback(
-    (index: number) => playSongList(songs, index),
-    [playSongList, songs],
+    (index: number) => {
+      const song = songs[index];
+      if (song) playback.playSong(song);
+    },
+    [playback, songs],
   );
 
   const openArtist = useCallback(
@@ -591,9 +667,9 @@ export default function SearchScreen() {
     if (term) setRecents(rememberSearch(term));
     Keyboard.dismiss();
     switch (suggestion.kind) {
-      // FR-32: uma música passa a ser uma fila só com ela e toca.
+      // FR-32: igual à linha e ao melhor resultado (toca, ou propõe numa Jam).
       case "song":
-        playSongList([suggestion.song], 0);
+        playback.playSong(suggestion.song);
         return;
       case "artist":
         router.push(entryRoute(suggestion.entry));
@@ -685,6 +761,9 @@ export default function SearchScreen() {
     </View>
   );
 
+  /** Carregamento, erro, vazio ou resultados do filtro que se está a ver. */
+  const searchView = resolveSearchView(fullResults ? filter : "all", kindStates);
+
   let body: React.ReactNode;
   if (!enabled) {
     body =
@@ -726,8 +805,15 @@ export default function SearchScreen() {
           emptyText={t("components.music.Search.emptyQuery")}
         />
       );
-  } else if (allFailed) {
-    body = <PageState loading={false} error onRetry={retryAll} />;
+  } else if (!fullResults && searchView.status === "error" && !typing && suggestions.length === 0) {
+    // Uma falha nunca se mostra como "sem resultados": sem nada para sugerir
+    // e uma pesquisa falhada, o que há a dizer é que falhou.
+    body = (
+      <ErrorState
+        text={t("components.music.Search.searchFailed")}
+        onRetry={() => retryKinds(searchView.kinds)}
+      />
+    );
   } else if (!fullResults) {
     body =
       (isLoading || typing) && suggestions.length === 0 ? (
@@ -771,6 +857,7 @@ export default function SearchScreen() {
   } else {
     const all = filter === "all";
     const wideRows = filter === "songs";
+    const more = filter === "all" ? null : queries[filter];
     const visibleSongs = all ? songs.slice(0, SONGS_IN_ALL) : songs;
     const showSongs = (all || filter === "songs") && songs.length > 0;
     const showArtists = (all || filter === "artists") && artists.length > 0;
@@ -803,6 +890,11 @@ export default function SearchScreen() {
       />
     );
 
+    const failedText = t(FAILED_LABEL[filter]);
+    const emptyText =
+      filter === "all"
+        ? noResultsText
+        : t(EMPTY_LABEL[filter], { query: term });
     body = (
       <>
         <FilterPills
@@ -818,18 +910,35 @@ export default function SearchScreen() {
           style={{ flexGrow: 0, marginTop: 8 }}
         />
 
-        {isLoading && localHits === 0 ? (
+        {searchView.status === "loading" ? (
           <PageState
             loading
-            onRetry={retryAll}
+            onRetry={() => retryKinds(ALL_KINDS)}
             skeleton={<ResultsSkeleton />}
           />
-        ) : !isLoading && !top ? (
+        ) : searchView.status === "error" ? (
+          <ErrorState
+            text={failedText}
+            onRetry={() => retryKinds(searchView.kinds)}
+          />
+        ) : searchView.status === "empty" ? (
           <PageState
             loading={false}
             empty
             emptyIcon="search"
-            emptyText={noResultsText}
+            emptyText={emptyText}
+            emptyActionLabel={
+              searchView.alternative
+                ? t(ALTERNATIVE_LABEL[searchView.alternative.kind], {
+                    count: searchView.alternative.count,
+                  })
+                : undefined
+            }
+            onEmptyAction={
+              searchView.alternative
+                ? showAllIn(searchView.alternative.kind)
+                : undefined
+            }
           />
         ) : null}
 
@@ -841,8 +950,12 @@ export default function SearchScreen() {
               onOpen={openTop}
               onPlay={
                 top.kind === "song"
-                  ? () =>
-                      getTransport().setQueue([top.song], 0, { shuffle: false })
+                  ? () => playback.playSong(top.song)
+                  : undefined
+              }
+              onPlayNext={
+                top.kind === "song"
+                  ? () => playback.playNext(top.song)
                   : undefined
               }
             />
@@ -854,9 +967,17 @@ export default function SearchScreen() {
             <SectionLabel
               title={t("components.music.Search.songs")}
               actionLabel={
-                all && songs.length > SONGS_IN_ALL ? showAllLabel : undefined
+                all
+                  ? songs.length > SONGS_IN_ALL
+                    ? showAllLabel
+                    : undefined
+                  : playback.canPlayResults
+                    ? t("components.music.Search.playResults")
+                    : undefined
               }
-              onAction={all ? showAllIn("songs") : undefined}
+              onAction={
+                all ? showAllIn("songs") : () => playback.playResults(songs)
+              }
             />
             <View style={{ paddingHorizontal: gutter - 12 }}>
               {visibleSongs.map((song, i) => (
@@ -954,6 +1075,16 @@ export default function SearchScreen() {
               </View>
             )}
           </Reveal>
+        ) : null}
+        {more?.hasNextPage ? (
+          <TextButton
+            style={{ alignSelf: "center", marginVertical: 18 }}
+            label={t(more.isFetchingNextPage ? "native.common.loading"
+              : more.isFetchNextPageError ? "native.common.retry" : "components.music.Settings.SongsTable.loadMore")}
+            onPress={() => {
+              if (!more.isFetching) void more.fetchNextPage();
+            }}
+          />
         ) : null}
       </>
     );

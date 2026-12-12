@@ -3,7 +3,7 @@
  *
  * Os fetchers nomeados são a fronteira do fallback offline: os resolvers
  * despacham pela forma dos argumentos (`listArtistsPage(page, order)`,
- * `searchArtists(name)`, `getArtist(idOrSlug)`, `listAllArtists()`), por isso
+ * `searchArtists(name, page)`, `getArtist(idOrSlug)`, `listAllArtists()`), por isso
  * as assinaturas fazem parte do contrato (downloads/offlineLibrary.ts).
  */
 import {
@@ -18,7 +18,7 @@ import { keys } from "../queryKeys";
 import { FULL_PAGE, WHOLE_LIST_LIMIT, guardedQueryFn } from "./common";
 import { useAuthReady } from "@/auth/guard";
 import { withOfflineFallback } from "@/contracts/offlineFallback";
-import { rankByMatch } from "@/domain/rank";
+import { useSearchPages } from "./searchPages";
 import type { Artist, ArtistMetadata, ArtistOverview } from "@/domain/artist";
 import type { ArtistId } from "@/domain/ids";
 
@@ -31,13 +31,13 @@ export const listArtistsPage = async (page: number, order: ArtistsRosterOrder): 
   (await oms().music.artists.list({ page, pageSize: ARTISTS_PAGE_SIZE, order })).items as Artist[];
 
 /** Server-side roster search (debounced by the screen); one page of 60. */
-export const searchArtists = async (name: string): Promise<Artist[]> =>
+export const searchArtists = async (name: string, page = 1): Promise<Artist[]> =>
   (
     await oms().music.artists.list({
       name,
-      page: 1,
+      page,
       pageSize: ARTISTS_PAGE_SIZE,
-      order: "name:asc",
+      order: null,
     })
   ).items as Artist[];
 
@@ -74,17 +74,12 @@ export const useArtistsRoster = (order: ArtistsRosterOrder, enabled = true) => {
 
 /** Debounced server search replaces the roster grid while filtering. */
 export const useArtistsSearch = (term: string, enabled = true) => {
-  const authReady = useAuthReady();
   const trimmed = term.trim();
-  const key = keys.artists.infinite("name:asc", trimmed);
-  return useQuery({
-    queryKey: key,
-    queryFn: guardedQueryFn(key, async () => {
-      const artists = await searchArtistsWithFallback(trimmed);
-      return rankByMatch(artists, trimmed, (a) => a.name);
-    }),
-    enabled: authReady && enabled && trimmed.length > 0,
-  });
+  return useSearchPages(
+    keys.artists.infinite("name:asc", trimmed), trimmed, enabled,
+    (page) => searchArtistsWithFallback(trimmed, page),
+    (artist) => artist.name, ARTISTS_PAGE_SIZE,
+  );
 };
 
 /** Ranked name-search candidates for suggestions (FR-30). */

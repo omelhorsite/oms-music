@@ -15,7 +15,7 @@ import { registerLogoutTask } from "@/auth/session";
 import { setStemMixer } from "@/contracts/stemMixer";
 import { setBaseTransport, type TransportActions } from "@/contracts/transport";
 import { oms } from "@/api/oms";
-import { postPlayEvent } from "@/api/queries/playEvents";
+import { rememberPlay, registerPlayHistory } from "./playHistory";
 import type { Song } from "@/domain/song";
 import { noteSongPlayed } from "@/lib/playContext";
 import { PlayerEngineImpl } from "./engine";
@@ -54,6 +54,7 @@ const engineTransport = (e: PlayerEngineImpl): TransportActions => ({
   removeFromQueue: (visibleIndex) => e.removeFromQueue(visibleIndex),
   reorderQueue: (fromVisible, toVisible) => e.reorderQueue(fromVisible, toVisible),
   setQueue: (songs, startIndex, opts) => e.setQueue(songs, startIndex, opts),
+  extendQueue: (order, complete) => e.extendQueue(order, complete),
   warm: (song) => e.warm(song),
 });
 
@@ -68,6 +69,7 @@ export const registerPlayerEngine = (): PlayerEngineImpl => {
   // `custom` mode keeps falling back to the plain mix instead of throwing.
   setStemMixer(getNativeStemMixer());
 
+  registerPlayHistory();
   let adapter: AudioAdapter | null = null;
   const created = new PlayerEngineImpl({
     createPlayer: () => {
@@ -76,8 +78,7 @@ export const registerPlayerEngine = (): PlayerEngineImpl => {
     },
     resolveDataUrl: (mediaId) => oms().media.dataUrl(mediaId),
     recordPlay: (songId) => {
-      // Fire-and-forget: never surface failures (server dedupes 30 s repeats).
-      void postPlayEvent(songId).catch(() => undefined);
+      rememberPlay(songId);
       // E a marca local que o Início usa para não promover a álbum o que
       // foi só uma faixa de uma playlist (lib/playContext).
       const st = playerStore.getState();

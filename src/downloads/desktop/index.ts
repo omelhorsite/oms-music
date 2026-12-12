@@ -48,9 +48,12 @@ import { DownloadStatusProvider } from "../context";
 import { getDownloadSettings, subscribeDownloadSettings } from "../settings";
 import { subscribeDownloadProgress, subscribeDownloadStatus } from "../status";
 import { getDownloadsSurface, setDownloadsSurface } from "../surface";
-import { cacheSubscribe } from "./bridge";
+import { cachePlaylistsUpsert, cacheSubscribe } from "./bridge";
 import {
+  collectionMemberships,
+  collectionSongKeys,
   desktopDownloadedCollections,
+  downloadSequentially,
   hydrateDesktopCollections,
   isOfflineCollection,
   startDesktopCollectionAutoSync,
@@ -70,6 +73,7 @@ import {
   noteCacheEvent,
   openDesktopCache,
   promotePlayback,
+  refreshPlaylists,
   updateDesktopCacheAuth,
 } from "./manager";
 import { registerDesktopOnlineState } from "./offline";
@@ -269,7 +273,20 @@ export const registerDesktopDownloads = (): void => {
 
   registerOfflineCollections({
     isOfflineCollection,
-    toggleOfflineCollection: (key, songs) => toggleOfflineCollection(key, songs),
+    toggleOfflineCollection,
+    memberships: collectionMemberships,
+    collectionSize: (key) => collectionSongKeys(key).length,
+    retryCollection: downloadSequentially,
+    rememberPlaylist: (playlist, count) => {
+      void cachePlaylistsUpsert({
+        id: playlist.id,
+        name: playlist.name,
+        artworkMediaId: playlist.artwork_media_id,
+        sourceExternalId: playlist.source_external_id,
+        songCount: count,
+        updatedAt: Date.now(),
+      }).then(refreshPlaylists).catch(() => undefined);
+    },
     getShowOnlyDownloaded: () => getDownloadSettings().showOnlyDownloaded,
     // NO download-status subscription here, exactly as on native (freeze
     // report 2026-08-14): wiring status bumps through this bundle re-rendered

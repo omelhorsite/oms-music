@@ -77,7 +77,7 @@ const albumsResolver = async (...args: unknown[]): Promise<AlbumSummary[]> => {
   return applyPageWindow(query.random ? shuffled(albums) : albums, window);
 };
 
-/** listArtistsPage(page, order) | searchArtists(name) | getArtist(idOrSlug). */
+/** listArtistsPage(page, order) | searchArtists(name, page) | getArtist(idOrSlug). */
 const artistsResolver = async (...args: unknown[]): Promise<Artist | Artist[]> => {
   const artists = deriveOfflineArtists(storedSongs());
   const [first, second] = args;
@@ -91,6 +91,9 @@ const artistsResolver = async (...args: unknown[]): Promise<Artist | Artist[]> =
     return applyPageWindow(ordered, { page: first, size: ARTISTS_PAGE_SIZE });
   }
   if (typeof first === "string") {
+    if (typeof second === "number") {
+      return applyPageWindow(searchOfflineArtists(artists, first), { page: second, size: ARTISTS_PAGE_SIZE });
+    }
     const exact = artists.find((a) => matchesArtistIdentity(a, first));
     if (exact) return exact;
     return searchOfflineArtists(artists, first);

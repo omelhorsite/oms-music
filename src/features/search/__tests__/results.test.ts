@@ -13,7 +13,10 @@ import {
   buildSuggestions,
   deriveArtistEntries,
   pickTopResult,
+  resolveSearchView,
   toAlbumHits,
+  type KindState,
+  type SearchKindStates,
 } from "../results";
 
 const artist = (id: number, name: string, slug?: string): Artist =>
@@ -126,6 +129,17 @@ describe("pickTopResult", () => {
     expect(pickTopResult("playlists", lists)?.kind).toBe("playlist");
   });
 
+  // Audit 07: with only one song found, the Albums filter used to answer with
+  // that song, so the page thought it had something to show and drew nothing.
+  it("never borrows another kind when the active filter has nothing", () => {
+    const onlySong = { ...lists, directArtists: [], artists: [], albums: [], playlists: [] };
+    expect(pickTopResult("albums", onlySong)).toBeNull();
+    expect(pickTopResult("playlists", onlySong)).toBeNull();
+    expect(pickTopResult("artists", onlySong)).toBeNull();
+    expect(pickTopResult("songs", { ...onlySong, songs: [] })).toBeNull();
+    expect(pickTopResult("all", onlySong)?.kind).toBe("song");
+  });
+
   it("falls back song > album > playlist when no artist matched", () => {
     const noArtists = { ...lists, directArtists: [], artists: [] };
     expect(pickTopResult("all", noArtists)?.kind).toBe("song");
@@ -179,5 +193,97 @@ describe("buildSuggestions", () => {
       "album",
       "playlist",
     ]);
+  });
+});
+
+describe("resolveSearchView", () => {
+  const done = (count: number): KindState => ({ count, loading: false, error: false });
+  const states = (over: Partial<SearchKindStates> = {}): SearchKindStates => ({
+    songs: done(0),
+    artists: done(0),
+    albums: done(0),
+    playlists: done(0),
+    ...over,
+  });
+
+  it("is ready as soon as the active filter has a hit", () => {
+    expect(resolveSearchView("albums", states({ albums: done(2) }))).toEqual({
+      status: "ready",
+    });
+    expect(resolveSearchView("all", states({ songs: done(1) }))).toEqual({ status: "ready" });
+  });
+
+  it("explains an empty Albums filter and offers the songs that were found", () => {
+    expect(resolveSearchView("albums", states({ songs: done(3) }))).toEqual({
+      status: "empty",
+      alternative: { kind: "songs", count: 3 },
+    });
+  });
+
+  it("offers the first other kind in songs, albums, playlists, artists order", () => {
+    const view = resolveSearchView(
+      "songs",
+      states({ artists: done(5), playlists: done(1), albums: done(2) }),
+    );
+    expect(view).toEqual({ status: "empty", alternative: { kind: "albums", count: 2 } });
+  });
+
+  it("is plainly empty when nothing matched anywhere", () => {
+    expect(resolveSearchView("all", states())).toEqual({ status: "empty", alternative: null });
+    expect(resolveSearchView("playlists", states())).toEqual({
+      status: "empty",
+      alternative: null,
+    });
+  });
+
+  it("reports a failed search as an error, never as no results", () => {
+    const failed: KindState = { count: 0, loading: false, error: true };
+    expect(resolveSearchView("albums", states({ albums: failed, songs: done(4) }))).toEqual({
+      status: "error",
+      kinds: ["albums"],
+    });
+    // One failure among four is still an error while nothing was found.
+    expect(resolveSearchView("all", states({ albums: failed }))).toEqual({
+      status: "error",
+      kinds: ["albums"],
+    });
+  });
+
+  it("keeps showing hits when a different search failed", () => {
+    const failed: KindState = { count: 0, loading: false, error: true };
+    expect(resolveSearchView("all", states({ songs: done(2), albums: failed }))).toEqual({
+      status: "ready",
+    });
+    // A failure in another kind does not make Songs an error.
+    expect(resolveSearchView("songs", states({ albums: failed }))).toEqual({
+      status: "empty",
+      alternative: null,
+    });
+  });
+
+  it("is loading only while a search behind the filter is still running", () => {
+    const running: KindState = { count: 0, loading: true, error: false };
+    expect(resolveSearchView("albums", states({ albums: running }))).toEqual({
+      status: "loading",
+    });
+    // Songs finished empty; a slow albums search does not hold the Songs filter.
+    expect(resolveSearchView("songs", states({ albums: running }))).toEqual({
+      status: "empty",
+      alternative: null,
+    });
+    expect(resolveSearchView("all", states({ playlists: running }))).toEqual({
+      status: "loading",
+    });
+  });
+
+  it("waits for the songs and albums behind the Artists filter", () => {
+    const running: KindState = { count: 0, loading: true, error: false };
+    expect(resolveSearchView("artists", states({ songs: running }))).toEqual({
+      status: "loading",
+    });
+    expect(resolveSearchView("artists", states({ songs: done(2) }))).toEqual({
+      status: "empty",
+      alternative: { kind: "songs", count: 2 },
+    });
   });
 });

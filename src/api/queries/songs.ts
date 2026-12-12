@@ -23,7 +23,7 @@ import { keys } from "../queryKeys";
 import { FULL_PAGE, WHOLE_LIST_LIMIT, guardedQueryFn } from "./common";
 import { useAuthReady } from "@/auth/guard";
 import { withOfflineFallback } from "@/contracts/offlineFallback";
-import { rankByMatch } from "@/domain/rank";
+import { useSearchPages } from "./searchPages";
 import type { AlbumSummary } from "@/domain/album";
 import type { SongId } from "@/domain/ids";
 import type { Song } from "@/domain/song";
@@ -104,19 +104,14 @@ export const useSong = (id: SongId | null) => {
   });
 };
 
-/** Ranked title-search candidates (one page of 20, top N is the caller's cut). */
+/** Ranked title-search candidates (20 per page). */
 export const useSearchSongs = (term: string, enabled = true) => {
-  const authReady = useAuthReady();
   const trimmed = term.trim();
-  const key = keys.songs.list({ search: trimmed });
-  return useQuery({
-    queryKey: key,
-    queryFn: guardedQueryFn(key, async () => {
-      const songs = await listSongsPageWithFallback({ title: trimmed, page: 1, pageSize: 20 });
-      return rankByMatch(songs, trimmed, (s) => s.title);
-    }),
-    enabled: authReady && enabled && trimmed.length > 0,
-  });
+  return useSearchPages(
+    keys.songs.list({ search: trimmed }), trimmed, enabled,
+    (page, pageSize) => listSongsPageWithFallback({ title: trimmed, page, pageSize }),
+    (song) => song.title,
+  );
 };
 
 /** Every song of an album (album null = unknown album via the sentinel). */
@@ -148,21 +143,12 @@ export const useArtistSongs = (
 
 /** Album grids: search / by-artist / random rails. */
 export const useSearchAlbums = (term: string, enabled = true) => {
-  const authReady = useAuthReady();
   const trimmed = term.trim();
-  const key = keys.albums.list({ search: trimmed });
-  return useQuery({
-    queryKey: key,
-    queryFn: guardedQueryFn(key, async () => {
-      const albums = await listAlbumsWithFallback({
-        search: { album: trimmed },
-        page: 1,
-        pageSize: 20,
-      });
-      return rankByMatch(albums, trimmed, (a) => a.name);
-    }),
-    enabled: authReady && enabled && trimmed.length > 0,
-  });
+  return useSearchPages(
+    keys.albums.list({ search: trimmed }), trimmed, enabled,
+    (page, pageSize) => listAlbumsWithFallback({ search: { album: trimmed }, page, pageSize }),
+    (album) => album.name,
+  );
 };
 
 export const useArtistAlbums = (

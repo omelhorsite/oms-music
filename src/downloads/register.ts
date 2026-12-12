@@ -36,7 +36,11 @@ import { setDownloadStatusReader } from "@/ui/downloadStatus";
 import { startCollectionAutoSync } from "./autoSync";
 import { evictableBudgetFor } from "./evict";
 import {
+  resetCollectionSession,
+  downloadSongsSequentially,
   isOfflineCollection,
+  resumeWaitingCollections,
+  waitingForWifi,
   subscribeCollections,
   toggleOfflineCollection,
 } from "./collections";
@@ -46,6 +50,7 @@ import { getPlayerEngine } from "@/player/register";
 import { deriveOfflineCollections } from "./library";
 import {
   cachePlayback,
+  collectionMemberships,
   collectionSongKeys,
   currentUserId,
   downloadSong,
@@ -63,6 +68,7 @@ import {
   localUriFor,
   predictiveWaste,
   removeDownload,
+  rememberOfflinePlaylist,
   startManager,
   stopManager,
   storageUsage,
@@ -241,11 +247,15 @@ const syncManagerToSession = (): void => {
   // underneath the manager has no browser build.
   const userId = resolveUserId();
   if (!userId) {
-    if (currentUserId()) stopManager();
+    if (currentUserId()) {
+      stopManager();
+      resetCollectionSession();
+    }
     return;
   }
   if (currentUserId() === userId) return;
   startManager(userId);
+  resetCollectionSession();
   // Boot (or account switch) while online: heal whatever the last run left
   // behind - process-death losses, missing stems, unfetched lyrics. The GO
   // OFFLINE override means "touch nothing", repair included.
@@ -332,6 +342,17 @@ export const registerDownloads = (): void => {
   registerOfflineCollections({
     isOfflineCollection,
     toggleOfflineCollection,
+    waitingForWifi,
+    memberships: collectionMemberships,
+    collectionSize: (key) => collectionSongKeys(key).length,
+    retryCollection: (key, songs) => downloadSongsSequentially(songs, key),
+    rememberPlaylist: (playlist, count) => rememberOfflinePlaylist({
+      id: playlist.id,
+      name: playlist.name,
+      artwork_fs_node_id: playlist.artwork_media_id,
+      source_external_id: playlist.source_external_id,
+      song_count: count,
+    }),
     getShowOnlyDownloaded: () => getDownloadSettings().showOnlyDownloaded,
     // NO status subscription here (freeze report 2026-08-14): the ActionBar
     // toggle and the show-only-downloaded filter change on collection and
@@ -353,6 +374,7 @@ export const registerDownloads = (): void => {
   // and the db stay on disk, namespaced per user (DESIGN 6).
   registerLogoutTask(() => {
     stopManager();
+    resetCollectionSession();
   });
 
   // Collections keep themselves synced off collection query successes.
@@ -370,7 +392,13 @@ export const registerDownloads = (): void => {
       setOnlineState(!!state.isConnected);
     })
     .catch(() => undefined);
-  NetInfo.addEventListener((state) => handleNetworkState(!!state.isConnected));
+  NetInfo.addEventListener((state) => {
+    handleNetworkState(!!state.isConnected);
+    if (state.isConnected && state.type === "wifi") resumeWaitingCollections();
+  });
+  subscribeDownloadSettings(() => {
+    if (!getDownloadSettings().wifiOnly) resumeWaitingCollections();
+  });
 
   // Mirror of the reconnect path: flipping GO OFFLINE back off while the
   // network is up owes the library the repair pass the flag suppressed.

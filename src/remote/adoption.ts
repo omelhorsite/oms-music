@@ -56,6 +56,7 @@ export const adoptForHydration = (engine: RemoteEngine, snap: PlaybackSnapshot):
     position: snap.position ?? 0,
     paused: true,
     cause: "hydration",
+    context: snap.queue_context ?? null,
   });
 };
 
@@ -73,6 +74,7 @@ export const adoptForActivation = (engine: RemoteEngine, snap: PlaybackSnapshot)
     position: snap.position ?? 0,
     paused,
     cause: "activation",
+    context: snap.queue_context ?? null,
   });
   return !paused;
 };

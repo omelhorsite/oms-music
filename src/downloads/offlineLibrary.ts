@@ -155,14 +155,7 @@ export const offlineAlbumsResolver = async (...args: unknown[]): Promise<AlbumSu
   return applyPageWindow(query.random ? shuffled(albums) : albums, window);
 };
 
-/**
- * listArtistsPage(page, order) | searchArtists(name) | getArtist(idOrSlug).
- *
- * The last two share an arity, so a single string that identifies an artist
- * exactly (numeric id, slug or full name) is treated as the detail lookup and
- * anything else as a search term. Known contract gap: an offline search whose
- * term is EXACTLY an artist name resolves as a detail (WP8 issue log).
- */
+/** listArtistsPage(page, order) | searchArtists(name, page) | getArtist(idOrSlug). */
 export const offlineArtistsResolver = async (...args: unknown[]): Promise<Artist | Artist[]> => {
   const artists = deriveOfflineArtists(storedSongs());
   const [first, second] = args;
@@ -177,6 +170,9 @@ export const offlineArtistsResolver = async (...args: unknown[]): Promise<Artist
   }
 
   if (typeof first === "string") {
+    if (typeof second === "number") {
+      return applyPageWindow(searchOfflineArtists(artists, first), { page: second, size: ARTISTS_PAGE_SIZE });
+    }
     const exact = artists.find((a) => matchesArtistIdentity(a, first));
     if (exact) return exact;
     return searchOfflineArtists(artists, first);

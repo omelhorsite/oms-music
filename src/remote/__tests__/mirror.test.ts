@@ -5,6 +5,9 @@
  * quartet, the song, the position and the duration).
  */
 import { describe, expect, it, beforeEach } from "bun:test";
+import { initialCastState } from "@/cast/store";
+import { ActivePublisher } from "../publisher";
+import { FakeLocalState } from "./fakes";
 import type { SongId } from "@/domain/ids";
 import type { PlaybackSnapshot } from "@/domain/playback";
 import type { Song } from "@/domain/song";
@@ -55,6 +58,25 @@ const localState = () => ({
 });
 
 describe("computePlaybackView", () => {
+  it("shares the origin with controllers without leaking the previous local playlist", () => {
+    const queueContext = { kind: "playlist", key: "77" } as const;
+    const local = { ...localState(), queueContext };
+    const published: unknown[] = [];
+    new ActivePublisher({
+      localState: new FakeLocalState(local),
+      perform: (action, data) => {
+        if (action === "state_changed") published.push(data?.payload);
+      },
+    }).forcePublishNow();
+    expect((published[0] as PlaybackSnapshot).queue_context).toEqual(queueContext);
+    expect(computePlaybackView(local, initialRemoteState).queueContext).toBe(queueContext);
+    expect(computePlaybackView(local, controllerState()).queueContext).toBeNull();
+    const remote = { kind: "playlist", key: "88" } as const;
+    const controller = controllerState({ snapshot: snapshot({ queue_context: remote }) });
+    expect(computePlaybackView(local, controller).queueContext).toBe(remote);
+    expect(computePlaybackView(local, controller, { ...initialCastState, phase: "connected" }).queueContext).toBe(queueContext);
+  });
+
   it("passes the local store straight through when not controlling", () => {
     for (const role of ["offline", "no_active", "active"] as const) {
       const view = computePlaybackView(localState(), { ...initialRemoteState, role });

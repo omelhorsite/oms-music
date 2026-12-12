@@ -31,7 +31,7 @@ import { useGlobalSearchParams, usePathname, useRouter } from "expo-router";
 import { useSearchArtists } from "@/api/queries/artists";
 import { useSearchPlaylists } from "@/api/queries/playlists";
 import { useSearchAlbums, useSearchSongs } from "@/api/queries/songs";
-import { getTransport } from "@/contracts/transport";
+import { useSearchPlayback } from "@/features/search/playback";
 import { SuggestionRow } from "@/features/search";
 import {
   albumHitRoute,
@@ -74,6 +74,7 @@ export const TopBarSearch = () => {
   const { tokens } = useTheme();
   const t = useT();
   const router = useRouter();
+  const playback = useSearchPlayback();
   const inputRef = useRef<TextInput>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
 
@@ -174,7 +175,7 @@ export const TopBarSearch = () => {
     switch (suggestion.kind) {
       // FR-32: a song becomes a queue of exactly one and plays.
       case "song":
-        getTransport().setQueue([suggestion.song], 0, { shuffle: false });
+        playback.playSong(suggestion.song);
         setOpen(false);
         return;
       case "artist":

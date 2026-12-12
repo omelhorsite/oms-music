@@ -53,6 +53,7 @@ import { useT } from "@/i18n";
 import { haptics } from "@/lib/haptics";
 import { assistantChatRoute, playlistRoute } from "@/lib/routes";
 import { useTheme } from "@/theme/provider";
+import { MusicSignal } from "@/ui/MusicSignal";
 import { ArtworkImage, Icon, Skeleton } from "@/ui";
 import { Reveal } from "@/ui/motion";
 import { ListRow, PageHeader, PageState, pageType, TextButton, useGutter, WaitHint } from "@/ui/page";
@@ -249,6 +250,7 @@ export const ChatBody = ({
         {bubbles.length === 0 && !readOnly ? (
           // As sugestões são linhas da lista, não pílulas: tocar envia.
           <View style={{ marginTop: 16 }}>
+            <View style={{ paddingHorizontal: gutter, marginBottom: 8 }}><MusicSignal working size={68} /></View>
             {suggestions.map((suggestion, i) => (
               <ListRow
                 key={suggestion}
@@ -379,13 +381,10 @@ export const ChatBody = ({
           )}
 
           {pending ? (
-            // A resposta a caminho: linhas a brilhar onde o texto vai cair.
-            <View style={{ gap: 8 }}>
-              <Skeleton width="82%" height={13} />
-              <Skeleton width="68%" height={13} />
-              <Skeleton width="44%" height={13} />
+            <View style={{ gap: 8, flexDirection: "row", alignItems: "center" }}>
+              <MusicSignal working size={34} />
               {progress ? (
-                <Text style={[pageType.meta, { color: tokens.mutedForeground, paddingVertical: 4 }]}>
+                <Text style={[pageType.meta, { color: tokens.mutedForeground, paddingVertical: 4, flex: 1 }]}>
                   {progress}
                 </Text>
               ) : (

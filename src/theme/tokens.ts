@@ -1,10 +1,4 @@
-/**
- * Frozen theme tokens (DESIGN.md 11). Both shadcn-style HSL palettes ported
- * verbatim from the web globals.css. `primary` is MONOCHROME: near-black on
- * light, near-white on dark (active pills, liked hearts, play FABs, active
- * toggles). Color identity comes from artwork accents and the fixed
- * gradients below, never from the token set.
- */
+/** Neutral surfaces. Reserve the bell colours for key actions and active states. */
 import type { MixKind } from "@/domain/mixes";
 
 export interface ThemeTokens {
@@ -33,11 +27,7 @@ export interface ThemeTokens {
 
 const hsl = (h: number, s: number, l: number): string => `hsl(${h}, ${s}%, ${l}%)`;
 
-/**
- * Ronda 2 (2026-11-04, decisão final do dono): os neutros do omelhorsite.pt
- * (frontend/app/[language]/globals.css), sem cor nenhuma na interface. A cor
- * vem só das capas e da camada visual (/viz/).
- */
+
 export const lightTokens: ThemeTokens = {
   background: "#fafafa",
   foreground: "#171717",
@@ -64,9 +54,9 @@ export const lightTokens: ThemeTokens = {
 
 /** Escuro do omelhorsite: quase preto, superfícies em degraus de cinzento neutro. */
 export const darkTokens: ThemeTokens = {
-  background: "#0a0a0a",
+  background: "#0d0d10",
   foreground: "#ebebeb",
-  card: "#111111",
+  card: "#17161b",
   cardForeground: "#ebebeb",
   popover: "#161616",
   popoverForeground: "#ebebeb",
@@ -87,14 +77,10 @@ export const darkTokens: ThemeTokens = {
   ring: "#d4d4d4",
 };
 
-/**
- * O "destaque" passou a neutro (o dono não quer cor nos controlos): `ink` é
- * o texto/ícone activo, `fill` o fundo do botão de tocar (branco no escuro,
- * quase preto no claro) e `on` o glifo por cima.
- */
+/** Contrast-safe action colours for each scheme. */
 export const ACCENT = {
-  dark: { ink: "#ebebeb", fill: "#ebebeb", on: "#0a0a0a" },
-  light: { ink: "#171717", fill: "#171717", on: "#fafafa" },
+  dark: { ink: "#fee46e", fill: "#fee46e", on: "#19131c" },
+  light: { ink: "#660090", fill: "#660090", on: "#ffffff" },
 } as const;
 /** @deprecated o glifo sobre o botão depende do tema: ACCENT[scheme].on */
 export const ON_ACCENT = "#0a0a0a";
@@ -117,29 +103,14 @@ export const RADIUS = 8;
 // Fixed identity colors
 // ---------------------------------------------------------------------------
 
-/**
- * Brand: o laranja do ícone da app. Desde o redesenho de 2026-11-04 a
- * interface é só preto e cinzentos (regra do dono); o laranja fica para a
- * marca, não para chips nem interruptores.
- */
-export const BRAND = "#ff7a00";
-/** Darkened brand for ink on light surfaces, where #ff7a00 is too pale. */
-export const BRAND_INK = "#b85200";
-/** Lighter brand used by the logo. */
-export const BRAND_LOGO = "#ff930f";
-/** Tinted brand wash for light-scheme backgrounds. */
-export const BRAND_SOFT = "#fff3e6";
-
-/** Music section accent. */
+/** Exact icon palette, with separate legible inks for light and dark. */
+export const BRAND = "#660090";
+export const BRAND_INK = BRAND;
+export const BRAND_LOGO = "#fee46e";
+export const BRAND_SOFT = "#f4e9fa";
 export const MUSIC_ACCENT = BRAND;
-/**
- * Gostadas. Era roxo; com a regra dos neutros (2026-11-04) o coração é
- * branco sobre um quadrado de carvão, como o resto das capas geradas.
- * Voltar ao roxo é trocar estes dois valores.
- */
-export const LIKED_ACCENT = "#8a8a8a";
-/** Liked artwork: carvão em degradé quase imperceptível. */
-export const LIKED_GRADIENT = ["#3a3a3a", "#262626", "#141414"] as const;
+export const LIKED_ACCENT = "#9855b0";
+export const LIKED_GRADIENT = ["#660090", "#8430aa", "#9d4ecc"] as const;
 /**
  * sync markers and the "Playing on X" controller strip. Both are
  * FILLS: as ink on the light page emerald-500 is ~2.5:1, so anything drawing
@@ -153,7 +124,7 @@ export const EMERALD_BADGE = "#10b981"; // emerald-500 (badge tint)
  * `LIKED_INK` é o coração e os detalhes; `LIKED_WASH` o fundo da coleção.
  */
 export const LIKED_INK = { dark: ACCENT.dark.ink, light: ACCENT.light.ink } as const;
-export const LIKED_WASH = { dark: "#1c1c1c", light: "#ededed" } as const;
+export const LIKED_WASH = { dark: "#341746", light: BRAND_SOFT } as const;
 export const LIKED_TINT = {
   dark: { wash: LIKED_WASH.dark, ink: LIKED_INK.dark },
   light: { wash: LIKED_WASH.light, ink: LIKED_INK.light },

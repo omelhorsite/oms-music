@@ -6,6 +6,7 @@
  * newest first, deduped by identity, capped. The home quick grid merges this
  * with the server's recent ALBUMS (which cover cross-device listening).
  */
+import { accountKey, onAccountChange } from "./accountScope";
 import { kvGetJson, kvSetJson } from "@/db/kv";
 
 export interface RecentCollection {
@@ -31,8 +32,14 @@ const CAP = 16;
 let cached: RecentCollection[] | null = null;
 const listeners = new Set<() => void>();
 
+onAccountChange(() => {
+  cached = null;
+  for (const cb of listeners) cb();
+});
+
 const load = (): RecentCollection[] => {
-  cached ??= kvGetJson<RecentCollection[]>(KV_KEY) ?? [];
+  const key = accountKey(KV_KEY);
+  cached ??= (key ? kvGetJson<RecentCollection[]>(key) : null) ?? [];
   return cached;
 };
 
@@ -52,7 +59,8 @@ export const subscribeRecentCollections = (cb: () => void): (() => void) => {
  */
 export const clearRecentCollections = (): void => {
   cached = [];
-  kvSetJson(KV_KEY, []);
+  const storageKey = accountKey(KV_KEY);
+  if (storageKey) kvSetJson(storageKey, []);
   for (const cb of listeners) cb();
 };
 
@@ -62,7 +70,8 @@ export const forgetRecentCollection = (kind: RecentCollection["kind"], key: stri
   const next = current.filter((e) => !(e.kind === kind && e.key === key));
   if (next.length === current.length) return;
   cached = next;
-  kvSetJson(KV_KEY, next);
+  const storageKey = accountKey(KV_KEY);
+  if (storageKey) kvSetJson(storageKey, next);
   for (const cb of listeners) cb();
 };
 
@@ -75,6 +84,7 @@ export const recordRecentCollection = (
     ...load().filter((e) => !(e.kind === entry.kind && e.key === entry.key)),
   ].slice(0, CAP);
   cached = next;
-  kvSetJson(KV_KEY, next);
+  const storageKey = accountKey(KV_KEY);
+  if (storageKey) kvSetJson(storageKey, next);
   for (const cb of listeners) cb();
 };

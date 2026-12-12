@@ -5,6 +5,7 @@
  * lá estão porque uma playlist os atravessou. kv-backed como
  * recentCollections, para sobreviver ao relançamento.
  */
+import { accountKey, onAccountChange } from "./accountScope";
 import { kvGetJson, kvSetJson } from "@/db/kv";
 import { primaryArtistSegment } from "@/domain/format";
 import type { QueueContext } from "@/domain/playback";
@@ -16,8 +17,14 @@ const KV_KEY = "oms-music.album-play-marks";
 let cached: AlbumPlayMarks | null = null;
 const listeners = new Set<() => void>();
 
+onAccountChange(() => {
+  cached = null;
+  for (const cb of listeners) cb();
+});
+
 const load = (): AlbumPlayMarks => {
-  cached ??= kvGetJson<AlbumPlayMarks>(KV_KEY) ?? {};
+  const key = accountKey(KV_KEY);
+  cached ??= (key ? kvGetJson<AlbumPlayMarks>(key) : null) ?? {};
   return cached;
 };
 
@@ -32,7 +39,8 @@ export const subscribeAlbumPlayMarks = (cb: () => void): (() => void) => {
 
 const commit = (next: AlbumPlayMarks): void => {
   cached = next;
-  kvSetJson(KV_KEY, next);
+  const storageKey = accountKey(KV_KEY);
+  if (storageKey) kvSetJson(storageKey, next);
   for (const cb of listeners) cb();
 };
 

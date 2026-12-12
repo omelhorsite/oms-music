@@ -9,10 +9,12 @@
  * Cheap by construction: it only inspects two key shapes, and each result
  * object is walked once (successful fetches produce fresh references).
  */
-import type { Query, QueryKey } from "@tanstack/react-query";
+import type { InfiniteData, Query, QueryKey } from "@tanstack/react-query";
 import { queryClient } from "@/api/queryClient";
 import { albumKey, artistKey } from "@/domain/albumKey";
 import { primaryArtistSlug } from "@/domain/format";
+import type { PlaylistSong } from "@/domain/playlist";
+import { completePlaylistSongs } from "@/features/playlist/completePlaylist";
 import type { Song } from "@/domain/song";
 import { syncOfflineCollection } from "./collections";
 
@@ -67,10 +69,19 @@ export const artistGroups = (songs: Song[]): Map<string, Song[]> => {
   return groups;
 };
 
+/** Only a real response, never an optimistic edit or a disk hydration,
+ * can replace the last complete sync. A short page must close the sequence. */
+export const playlistSongsForSync = (id: number, data: unknown): Song[] | null => {
+  const result = data as InfiniteData<PlaylistSong[]> | undefined;
+  if (!Array.isArray(result?.pages) || !Array.isArray(result.pageParams)) return null;
+  return completePlaylistSongs(result, id, true);
+};
+
 const handleQuery = (queryKey: QueryKey, data: unknown): void => {
   const key = queryKey as unknown[];
   if (key[0] === "playlistSongs" && typeof key[1] === "number") {
-    void syncOfflineCollection(String(key[1]), extractSongs(data));
+    const songs = playlistSongsForSync(key[1], data);
+    if (songs) void syncOfflineCollection(String(key[1]), songs);
     return;
   }
   if (key[0] === "songs" && key[1] === "byAlbum") {
@@ -96,6 +107,9 @@ export const startCollectionAutoSync = (): (() => void) => {
     if (event.type !== "updated" && event.type !== "added") return;
     const query = event.query as Query;
     if (query.state.status !== "success") return;
+    if (query.queryKey[0] === "playlistSongs" && (
+      event.type !== "updated" || event.action.type !== "success" || event.action.manual
+    )) return;
     const data = query.state.data;
     if (data && typeof data === "object") {
       if (handled.has(data)) return;

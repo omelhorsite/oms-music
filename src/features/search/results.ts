@@ -128,10 +128,12 @@ export interface SearchLists {
 }
 
 /**
- * Top-result priority (FR-33): with a kind filter active the first item of
- * that kind wins; otherwise a DIRECT artist hit beats everything (the user
- * typed an artist), then song > album > playlist, and a derived artist is
- * the last resort.
+ * Top-result priority (FR-33): with a kind filter active ONLY that kind may
+ * answer (a filter that has nothing returns null, it never borrows a song
+ * from another kind: "Álbuns" with one matching song used to report a top
+ * result nobody could see, which hid the empty message); on "all" a DIRECT
+ * artist hit beats everything (the user typed an artist), then song > album
+ * > playlist, and a derived artist is the last resort.
  */
 export const pickTopResult = (
   filter: SearchFilter,
@@ -139,11 +141,12 @@ export const pickTopResult = (
 ): TopResult | null => {
   const { songs, directArtists, artists, albums, playlists } = lists;
 
-  if (filter === "songs" && songs[0]) return { kind: "song", song: songs[0] };
-  if (filter === "artists" && artists[0]) return { kind: "artist", entry: artists[0] };
-  if (filter === "albums" && albums[0]) return { kind: "album", album: albums[0] };
-  if (filter === "playlists" && playlists[0])
-    return { kind: "playlist", playlist: playlists[0] };
+  if (filter === "songs") return songs[0] ? { kind: "song", song: songs[0] } : null;
+  if (filter === "artists")
+    return artists[0] ? { kind: "artist", entry: artists[0] } : null;
+  if (filter === "albums") return albums[0] ? { kind: "album", album: albums[0] } : null;
+  if (filter === "playlists")
+    return playlists[0] ? { kind: "playlist", playlist: playlists[0] } : null;
 
   if (directArtists[0]) return { kind: "artist", entry: entryFromArtist(directArtists[0]) };
   if (songs[0]) return { kind: "song", song: songs[0] };
@@ -151,6 +154,77 @@ export const pickTopResult = (
   if (playlists[0]) return { kind: "playlist", playlist: playlists[0] };
   if (artists[0]) return { kind: "artist", entry: artists[0] };
   return null;
+};
+
+export type SearchKind = Exclude<SearchFilter, "all">;
+
+/** What one of the four searches is doing. */
+export interface KindState {
+  count: number;
+  loading: boolean;
+  error: boolean;
+}
+
+export type SearchKindStates = Record<SearchKind, KindState>;
+
+export type SearchView =
+  | { status: "loading" }
+  | { status: "ready" }
+  /** `kinds`: which of the searches that feed the active filter failed. */
+  | { status: "error"; kinds: SearchKind[] }
+  /** `alternative`: another kind that DOES have hits, to offer in one tap. */
+  | { status: "empty"; alternative: { kind: SearchKind; count: number } | null };
+
+/** Offered in this order when the active filter is empty. */
+const ALTERNATIVE_ORDER: SearchKind[] = ["songs", "albums", "playlists", "artists"];
+
+/**
+ * Which searches feed a filter. Artists are also harvested from the matched
+ * songs and albums (deriveArtistEntries), so the Artists filter is not
+ * finished, nor failed, until those two have answered as well.
+ */
+export const kindsBehind = (filter: SearchFilter): SearchKind[] => {
+  switch (filter) {
+    case "all":
+      return ["songs", "artists", "albums", "playlists"];
+    case "artists":
+      return ["artists", "songs", "albums"];
+    default:
+      return [filter];
+  }
+};
+
+/**
+ * Loading, error, empty or ready for the ACTIVE filter (audit 07). The page
+ * used to decide from the best result across every kind, so a filter that
+ * found nothing drew a blank screen, and a request that failed looked like
+ * "no results". Rules: hits win; otherwise a search still running is
+ * loading; otherwise a failed search is an error (a failure is never
+ * reported as an absence); only then is it truly empty.
+ */
+export const resolveSearchView = (
+  filter: SearchFilter,
+  states: SearchKindStates,
+): SearchView => {
+  const behind = kindsBehind(filter);
+  const hits =
+    filter === "all"
+      ? ALTERNATIVE_ORDER.reduce((sum, kind) => sum + states[kind].count, 0)
+      : states[filter].count;
+  if (hits > 0) return { status: "ready" };
+
+  if (behind.some((kind) => states[kind].loading)) return { status: "loading" };
+
+  const failed = behind.filter((kind) => states[kind].error);
+  if (failed.length > 0) return { status: "error", kinds: failed };
+
+  const alternative =
+    filter === "all"
+      ? null
+      : (ALTERNATIVE_ORDER.filter((kind) => kind !== filter)
+          .map((kind) => ({ kind, count: states[kind].count }))
+          .find((entry) => entry.count > 0) ?? null);
+  return { status: "empty", alternative };
 };
 
 /** Suggestion dropdown: top 3 per kind, in order songs, artists, albums, playlists. */

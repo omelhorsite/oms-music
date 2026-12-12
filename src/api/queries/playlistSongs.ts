@@ -53,6 +53,8 @@ export const usePlaylistSongsInfinite = (playlistId: PlaylistId | null) => {
     playlistId != null ? keys.playlistSongs(playlistId) : ["playlistSongs", "none"];
   return useInfiniteQuery({
     queryKey: key,
+    // O resolvedor offline lê as páginas em disco mesmo em modo de voo.
+    networkMode: "always",
     queryFn: ({ pageParam }) =>
       guardedQueryFn(key, () =>
         listPlaylistSongsPageWithFallback(playlistId as PlaylistId, pageParam),
@@ -137,7 +139,9 @@ export const useRemovePlaylistSong = () => {
       const key = keys.playlistSongs(playlistId);
       await qc.cancelQueries({ queryKey: key });
       const previous = qc.getQueryData<InfiniteData<PlaylistSong[]>>(key);
-      if (previous) {
+      // Never shorten the last full page optimistically. Its length is the
+      // cursor for the rest of the playlist, including during a play gesture.
+      if (previous && previous.pages.at(-1)?.length !== PLAYLIST_SONGS_PAGE_SIZE) {
         qc.setQueryData<InfiniteData<PlaylistSong[]>>(key, {
           ...previous,
           pages: previous.pages.map((page) => page.filter((row) => row.id !== joinRowId)),

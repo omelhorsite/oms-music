@@ -191,5 +191,8 @@ export const createRemoteTransportDecorator =
         if (isController()) return;
         base.warm?.(song);
       },
+      extendQueue: base.extendQueue
+        ? (order, complete) => !isController() && !!base.extendQueue?.(order, complete)
+        : undefined,
     };
   };

@@ -5,13 +5,18 @@
  * heart artwork instead of any stored cover.
  */
 import { describe, expect, it } from "bun:test";
+import { completedStore } from "../completedCollections";
 import type { AlbumSummary } from "@/domain/album";
 import type { Artist } from "@/domain/artist";
 import type { Playlist } from "@/domain/playlist";
+import type { RecentCollection } from "@/lib/recentCollections";
 import {
   buildLibraryRows,
+  effectiveSort,
   likedLibraryRow,
   rowMatchesSearch,
+  sortLibraryRows,
+  sortsFor,
   type LibrarySources,
 } from "../rows";
 
@@ -118,4 +123,175 @@ describe("rowMatchesSearch", () => {
     expect(rowMatchesSearch(row, "PLAY")).toBe(true);
     expect(rowMatchesSearch(row, "beatles")).toBe(false);
   });
+});
+
+describe("accent-insensitive library filter", () => {
+  it("finds Paião with 'paiao' and Ação with 'acao'", () => {
+    const rows = buildLibraryRows(
+      "all",
+      { playlists: [playlist(1, "Carlos Paião"), playlist(2, "Ação")], artists: [], albums: [] },
+      "paiao",
+      labels,
+    );
+    expect(rows.map((r) => r.name)).toEqual(["Carlos Paião"]);
+    expect(
+      buildLibraryRows(
+        "playlists",
+        { playlists: [playlist(2, "Ação")], artists: [], albums: [] },
+        "ACAO",
+        labels,
+      ),
+    ).toHaveLength(1);
+  });
+});
+
+describe("Descarregadas filter", () => {
+  const withDates: LibrarySources = {
+    playlists: [playlist(1, "Road trip"), playlist(2, "Offline mix")],
+    artists: [artist(10, "Xutos & Pontapes", "xutos-pontapes"), artist(11, "Rui Veloso")],
+    albums: [
+      { name: "Circo de Feras", artist: "Xutos", artist_slug: "xutos-pontapes", artwork_media_id: null },
+      album("Playback", "Rui Veloso"),
+    ],
+  };
+  const downloaded = new Set(["2", "album:xutos-pontapes:circo de feras", "artist:xutos-pontapes"]);
+  const options = { isOffline: (key: string) => downloaded.has(key) };
+  const dlLabels = { ...labels, downloaded: "Downloaded" };
+
+  it("keeps only what is on the device, across playlists, albums and artists", () => {
+    const rows = buildLibraryRows("downloaded", withDates, "", dlLabels, options);
+    expect(rows.map((r) => r.name).sort()).toEqual([
+      "Circo de Feras",
+      "Offline mix",
+      "Xutos & Pontapes",
+    ]);
+    expect(rows.every((r) => r.downloaded)).toBe(true);
+  });
+
+  it("is empty when nothing is downloaded or the downloads layer is not installed", () => {
+    expect(buildLibraryRows("downloaded", withDates, "", dlLabels, { isOffline: () => false })).toEqual([]);
+    expect(buildLibraryRows("downloaded", withDates, "", dlLabels)).toEqual([]);
+  });
+
+  it("says Downloaded in the second line on the other pills too", () => {
+    const rows = buildLibraryRows("playlists", withDates, "", dlLabels, options);
+    expect(rows.find((r) => r.name === "Offline mix")?.subtitle).toBe("Playlist • Downloaded");
+    expect(rows.find((r) => r.name === "Road trip")?.subtitle).toBe("Playlist");
+  });
+
+  it("combines with the text filter", () => {
+    const rows = buildLibraryRows("downloaded", withDates, "circo", dlLabels, options);
+    expect(rows.map((r) => r.name)).toEqual(["Circo de Feras"]);
+  });
+});
+
+describe("sortLibraryRows", () => {
+  const dated: LibrarySources = {
+    playlists: [
+      playlist(1, "b list", { created_at: "2026-01-01T00:00:00Z" }),
+      playlist(2, "A list", { created_at: "2026-06-01T00:00:00Z" }),
+      playlist(3, "c list", { created_at: "2026-03-01T00:00:00Z" }),
+    ],
+    artists: [],
+    albums: [],
+  };
+  const base = () => buildLibraryRows("playlists", dated, "", labels);
+  const recent = (key: string, at: number): RecentCollection => ({
+    kind: "playlist",
+    key,
+    title: "",
+    artworkNodeId: null,
+    at,
+  });
+
+  it("keeps the server order by default", () => {
+    expect(sortLibraryRows(base(), "default").map((r) => r.name)).toEqual([
+      "b list",
+      "A list",
+      "c list",
+    ]);
+  });
+
+  it("sorts A-Z ignoring case", () => {
+    expect(sortLibraryRows(base(), "name").map((r) => r.name)).toEqual([
+      "A list",
+      "b list",
+      "c list",
+    ]);
+  });
+
+  it("sorts by creation, newest first", () => {
+    expect(sortLibraryRows(base(), "added").map((r) => r.name)).toEqual([
+      "A list",
+      "c list",
+      "b list",
+    ]);
+  });
+
+  it("puts the last played first and leaves the unplayed in their order", () => {
+    const rows = sortLibraryRows(base(), "recent", [recent("3", 200), recent("1", 100)]);
+    expect(rows.map((r) => r.name)).toEqual(["c list", "b list", "A list"]);
+  });
+
+  it("matches album recents by segment and name", () => {
+    const albums = buildLibraryRows(
+      "albums",
+      {
+        playlists: [],
+        artists: [],
+        albums: [
+          album("Alpha", "Ann"),
+          { name: "Beta", artist: "Bob", artist_slug: "bob", artwork_media_id: null },
+        ],
+      },
+      "",
+      labels,
+    );
+    const rows = sortLibraryRows(albums, "recent", [
+      { kind: "album", key: "bob::Beta", title: "", artworkNodeId: null, at: 5 },
+    ]);
+    expect(rows.map((r) => r.name)).toEqual(["Beta", "Alpha"]);
+  });
+
+  it("does not offer an order with no data behind it", () => {
+    expect(sortsFor("albums")).not.toContain("added");
+    expect(sortsFor("artists")).not.toContain("recent");
+    expect(effectiveSort("albums", "added")).toBe("default");
+    expect(effectiveSort("playlists", "added")).toBe("added");
+  });
+});
+
+it("lists only complete downloads and refreshes the library once per completion, not once per file", () => {
+  const members = new Map([
+    ["1", ["10", "20", "30"]],
+    ["2", ["10"]],
+    ["3", []],
+  ]);
+  let changed = 0;
+  let reads = 0;
+  const downloaded = new Set(["10"]);
+  let notify: () => void = () => {};
+  const store = completedStore(
+    () => { reads++; return members; },
+    (id) => downloaded.has(id),
+    (cb) => { notify = cb; return () => {}; },
+  );
+  const off = store.subscribe(() => { changed++; });
+  const result = () => buildLibraryRows("downloaded", sources, "", labels, {
+    isOffline: (key) => store.read().has(key),
+  }).map((row) => row.key);
+  expect(result()).toEqual(["playlist-2"]);
+  expect(changed).toBe(1);
+  downloaded.add("20");
+  notify();
+  expect(changed).toBe(1);
+  downloaded.add("30");
+  notify();
+  expect(changed).toBe(2);
+  expect(result()).toEqual(["playlist-1", "playlist-2"]);
+  downloaded.delete("10");
+  notify();
+  expect(result()).toEqual([]);
+  expect(reads).toBe(1);
+  off();
 });

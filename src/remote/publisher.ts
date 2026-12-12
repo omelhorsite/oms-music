@@ -26,6 +26,8 @@ const changeSignature = (s: PlayerStoreState): string =>
   [
     s.currentSong ? String(s.currentSong.id) : "-",
     s.queue.map((song) => song.id).join(","),
+    s.queueContext?.kind,
+    s.queueContext?.key,
     s.queueIndex,
     s.queueOrder.join(","),
     s.shuffle,
@@ -141,6 +143,7 @@ export class ActivePublisher {
     return {
       song_id: published.songId,
       queue: published.queue,
+      queue_context: published.queue.length ? s.queueContext : null,
       queue_index: published.queueIndex,
       queue_order: published.queueOrder,
       loop_mode: s.loopMode,

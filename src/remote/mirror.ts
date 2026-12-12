@@ -23,7 +23,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { castStore, initialCastState, type CastStoreState } from "@/cast/store";
-import type { LoopMode } from "@/domain/playback";
+import type { LoopMode, QueueContext } from "@/domain/playback";
 import type { Song } from "@/domain/song";
 import { initialPlayerState, playerStore, type PlayerStoreState } from "@/player/store";
 import { snapshotCurrentSong } from "./snapshot";
@@ -39,6 +39,7 @@ export interface PlaybackView {
   position: number;
   duration: number;
   queue: Song[];
+  queueContext: QueueContext | null;
   queueOrder: number[];
   queueIndex: number;
   shuffle: boolean;
@@ -70,6 +71,7 @@ export const computePlaybackView = (
       position: cast.position,
       duration: cast.duration > 0 ? cast.duration : (song?.duration ?? 0),
       queue: local.queue,
+      queueContext: local.queueContext,
       queueOrder: local.queueOrder,
       queueIndex: local.queueIndex,
       shuffle: local.shuffle,
@@ -87,6 +89,7 @@ export const computePlaybackView = (
       position: local.position,
       duration: local.duration,
       queue: local.queue,
+      queueContext: local.queueContext,
       queueOrder: local.queueOrder,
       queueIndex: local.queueIndex,
       shuffle: local.shuffle,
@@ -110,6 +113,7 @@ export const computePlaybackView = (
     // seconds with it, and the local source is gone anyway.
     duration: song?.duration ?? 0,
     queue: snapshot?.queue_songs ?? EMPTY_QUEUE,
+    queueContext: snapshot?.queue_context ?? null,
     queueOrder: snapshot?.queue_order ?? EMPTY_ORDER,
     queueIndex: snapshot?.queue_index ?? 0,
     shuffle: snapshot?.shuffle ?? false,
@@ -129,6 +133,7 @@ const sameView = (a: PlaybackView, b: PlaybackView): boolean =>
   a.position === b.position &&
   a.duration === b.duration &&
   a.queue === b.queue &&
+  a.queueContext === b.queueContext &&
   a.queueOrder === b.queueOrder &&
   a.queueIndex === b.queueIndex &&
   a.shuffle === b.shuffle &&

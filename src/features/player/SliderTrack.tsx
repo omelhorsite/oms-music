@@ -17,6 +17,8 @@ export interface SliderProps {
   thumbSize?: number;
   disabled?: boolean;
   accessibilityLabel: string;
+  accessibilityText?: string;
+  accessibilityStep?: number;
 }
 
 export const clamp01 = (value: number): number => (value < 0 ? 0 : value > 1 ? 1 : value);

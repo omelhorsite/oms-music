@@ -1,6 +1,6 @@
 /**
  * O mini-leitor (FR-16): um cartão neutro com a capa (44), título e
- * artistas, o botão de aparelhos, play/pausa e seguinte, e a barra fina do progresso no
+ * artistas, o botão de aparelhos, play/pausa e fila ou seguinte, e a barra fina do progresso no
  * rebordo de baixo. Tocar abre o leitor.
  *
  * No nativo também se arrasta (MiniPlayerSwipe): para o lado muda de música,
@@ -14,7 +14,10 @@
  * pílula não se redesenhar 4 vezes por segundo.
  */
 import React from "react";
-import { ActivityIndicator, Animated, Pressable, Text, View } from "react-native";
+import { Animated, Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
+import { MusicSignal } from "@/ui/MusicSignal";
+import { useLikedIds, useToggleLike } from "@/api/queries/likedSongs";
+import { setPlayerMode } from "@/features/player/mode";
 import { useBeatPulse } from "@/features/viz/beatPulse";
 import { useArtworkTint } from "@/theme/useArtworkTint";
 import { artworkSourceUri } from "@/ui";
@@ -31,7 +34,7 @@ import { imageUrl } from "@/api/mediaUrl";
 import { haptics } from "@/lib/haptics";
 import { PLACEHOLDER_ARTWORK } from "@/theme/placeholder";
 import { useTheme } from "@/theme/provider";
-import { SCRIM_BASE } from "@/theme/tokens";
+import { ACCENT, SCRIM_BASE } from "@/theme/tokens";
 import { useT } from "@/i18n";
 import { getShellSlots, useShellSlotsVersion } from "./slots";
 import { usePillPlayerState, usePillProgress } from "./usePillPlayerState";
@@ -48,7 +51,10 @@ export const MiniPlayer = ({ attachedTop = false }: { attachedTop?: boolean }) =
   const { song, buffering } = usePillPlayerState();
   const playing = useShownPlaying();
   useShellSlotsVersion();
-  const { tokens } = useTheme();
+  const { tokens, scheme } = useTheme();
+  const { width } = useWindowDimensions();
+  const likes = useLikedIds(!!song);
+  const toggleLike = useToggleLike();
   const t = useT();
   const router = useRouter();
   const pulse = useBeatPulse(true);
@@ -56,6 +62,7 @@ export const MiniPlayer = ({ attachedTop = false }: { attachedTop?: boolean }) =
 
   if (!song) return null;
 
+  const liked = likes.data?.includes(song.id) ?? false;
   const artwork = songArtworkSource(song);
   const artworkSource =
     artwork.kind === "node"
@@ -66,22 +73,21 @@ export const MiniPlayer = ({ attachedTop = false }: { attachedTop?: boolean }) =
 
   const CastButton = getShellSlots().castButton;
   const artistsLine = formatArtists(song);
-  // Abrir é deslizar a folha (ronda 2); a rota só fica para onde não há folha.
+  // No iPhone o leitor abre como página, com navegação nativa.
   const openPlayer = () => {
     haptics.tap();
+    if (Platform.OS === "ios") setPlayerMode("artwork");
     if (!openPlayerSheet()) router.push("/(player)/now-playing");
   };
 
   const onSwipe = (swipe: Exclude<MiniSwipe, null>) => {
+    if (swipe === "open") return openPlayer();
     haptics.tap();
-    if (swipe === "open") {
-      if (!openPlayerSheet()) router.push("/(player)/now-playing");
-    }
-    else if (swipe === "next") getTransport().next();
+    if (swipe === "next") getTransport().next();
     else getTransport().previous();
   };
 
-  const radius = 12;
+  const radius = Platform.OS === "ios" ? 24 : 15;
 
   return (
     <MiniPlayerSwipe onSwipe={onSwipe}>
@@ -139,7 +145,7 @@ export const MiniPlayer = ({ attachedTop = false }: { attachedTop?: boolean }) =
             placeholder={PLACEHOLDER_ARTWORK}
             recyclingKey={String(song.id)}
             transition={160}
-            style={{ width: ART, height: ART, borderRadius: 6, backgroundColor: tokens.muted }}
+            style={{ width: ART, height: ART, borderRadius: 11, backgroundColor: tokens.muted }}
             contentFit="cover"
           />
         )}
@@ -159,13 +165,25 @@ export const MiniPlayer = ({ attachedTop = false }: { attachedTop?: boolean }) =
             </Text>
           ) : null}
         </View>
-        {CastButton ? <CastButton /> : null}
+        {width >= 320 ? <MusicSignal playing={playing} size={width < 350 ? 22 : 28} /> : null}
+        {Platform.OS === "ios" ? (
+          width >= 365 && !song.jam_song && !isDjClip(song) ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={t(liked ? "components.music.BottomBar.unlike" : "components.music.BottomBar.like")}
+              disabled={toggleLike.isPending} onPress={(event) => {
+                event.stopPropagation();
+                haptics.select();
+                toggleLike.mutate({ songId: song.id, liked });
+              }}
+              style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
+              <Icon name="heart" size={20} color={liked ? ACCENT[scheme].ink : tokens.foreground} filled={liked} />
+            </Pressable>
+          ) : null
+        ) : CastButton ? <CastButton /> : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
             playing ? t("components.music.BottomBar.pause") : t("components.music.BottomBar.play")
           }
-          hitSlop={8}
           onPress={(event) => {
             event.stopPropagation();
             haptics.tap();
@@ -181,26 +199,25 @@ export const MiniPlayer = ({ attachedTop = false }: { attachedTop?: boolean }) =
           })}
         >
           {buffering && !hasOptimisticPlay() ? (
-            <ActivityIndicator size="small" color={tokens.foreground} />
+            <MusicSignal size={24} working />
           ) : playing ? (
             <PauseGlyph color={tokens.foreground} size={16} />
           ) : (
             <PlayGlyph color={tokens.foreground} size={16} />
           )}
         </Pressable>
-        {/* Saltar à vista: deslizar para o lado também muda, mas ninguém o
-            adivinhava ("não tem botão de skip"). */}
+        {/* No iPhone, a fila fica a um toque e o gesto lateral muda de faixa. */}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={t("components.music.BottomBar.next")}
-          hitSlop={8}
+          accessibilityLabel={t(Platform.OS === "ios" ? "components.music.BottomBar.queue" : "components.music.BottomBar.next")}
           onPress={(event) => {
             event.stopPropagation();
             haptics.tap();
-            getTransport().next();
+            if (Platform.OS === "ios") router.push("/(player)/queue");
+            else getTransport().next();
           }}
           style={({ pressed }) => ({
-            width: 40,
+            width: 44,
             height: 44,
             alignItems: "center",
             justifyContent: "center",
@@ -208,9 +225,9 @@ export const MiniPlayer = ({ attachedTop = false }: { attachedTop?: boolean }) =
             transform: [{ scale: pressed ? 0.92 : 1 }],
           })}
         >
-          <Icon name="skip-forward" size={20} color={tokens.foreground} filled />
+          <Icon name={Platform.OS === "ios" ? "list-music" : "skip-forward"} size={20} color={tokens.foreground} filled={Platform.OS !== "ios"} />
         </Pressable>
-        <MiniProgress track={tokens.border} fill={tokens.foreground} />
+        <MiniProgress track={tokens.border} fill={ACCENT[scheme].ink} />
       </Pressable>
     </MiniPlayerSwipe>
   );

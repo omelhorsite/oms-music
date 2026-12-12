@@ -12,7 +12,7 @@ import { FULL_PAGE, WHOLE_LIST_LIMIT, guardedQueryFn } from "./common";
 import { useAuthReady } from "@/auth/guard";
 import { withOfflineFallback } from "@/contracts/offlineFallback";
 import { isApiError } from "@/domain/api";
-import { rankByMatch } from "@/domain/rank";
+import { useSearchPages } from "./searchPages";
 import type { PlaylistId, SongId } from "@/domain/ids";
 import type { Playlist } from "@/domain/playlist";
 import { forgetRecentCollection, getRecentCollections } from "@/lib/recentCollections";
@@ -92,6 +92,7 @@ export const usePlaylists = (opts: { limit?: number; enabled?: boolean } = {}) =
   return useQuery<Playlist[]>({
     queryKey: key,
     queryFn: guardedQueryFn(key, () => listPlaylistsWithFallback({ limit: opts.limit })),
+    networkMode: "always",
     enabled: authReady && (opts.enabled ?? true),
     // The Home rail and the whole list share rows: whichever is already here
     // paints while a slow server answers the other.
@@ -104,22 +105,14 @@ export const usePlaylists = (opts: { limit?: number; enabled?: boolean } = {}) =
 
 /** Ranked name-search candidates for suggestions/results (FR-30/33). */
 export const useSearchPlaylists = (term: string, enabled = true) => {
-  const authReady = useAuthReady();
   const trimmed = term.trim();
-  const key = keys.playlists.list({ search: trimmed });
-  return useQuery({
-    queryKey: key,
-    queryFn: guardedQueryFn(key, async () => {
-      const page = await oms().music.playlists.list({
-        name: trimmed,
-        page: 1,
-        pageSize: 20,
-        order: null,
-      });
-      return rankByMatch(page.items as Playlist[], trimmed, (p) => p.name);
-    }),
-    enabled: authReady && enabled && trimmed.length > 0,
-  });
+  return useSearchPages(
+    keys.playlists.list({ search: trimmed }), trimmed, enabled,
+    async (page, pageSize) => (await oms().music.playlists.list({
+      name: trimmed, page, pageSize, order: null,
+    })).items as Playlist[],
+    (playlist) => playlist.name,
+  );
 };
 
 export const usePlaylist = (id: PlaylistId | null) => {
@@ -128,6 +121,7 @@ export const usePlaylist = (id: PlaylistId | null) => {
   return useQuery({
     queryKey: key,
     queryFn: guardedQueryFn(key, () => getPlaylistWithFallback(id as PlaylistId)),
+    networkMode: "always",
     enabled: authReady && id != null,
   });
 };
