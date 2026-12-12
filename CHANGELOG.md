@@ -6,10 +6,19 @@ O que entra vai para "Por lançar"; o bump dá-lhe o número.
 
 ## Por lançar
 
+## 2.1.4 (2026-12-12)
+
+- O Início tem um disco em destaque, atalhos que podes fixar e acesso ao histórico. A capa de Músicas Gostadas ganhou um coração amarelo preenchido.
+- No iPhone, o leitor abre como página e podes voltar com o gesto da margem. A fila separa as faixas já ouvidas das próximas e permite desfazer remoções.
+- As barras do leitor juntam-se ao pausar. Há novas animações ao mudar de faixa, guardar uma música e trocar o disco em destaque.
+- A pesquisa encontra músicas pelo artista e pelo título e permite carregar mais resultados. Ao escolheres uma faixa, manténs as seguintes da fila local.
+- As playlists grandes carregam as faixas das páginas seguintes. A Biblioteca permite filtrar as coleções com a transferência completa.
+- As escutas sem rede ficam guardadas por conta e sincronizam quando voltas a estar online. No Rewind podes escolher o ano.
+
 - Links do site de importação: tocar numa música ou playlist importada abre-a logo na app (no Android sem perguntar). A música começa a tocar e aparece em destaque no álbum.
 - Android: "Procurar actualizações" no perfil, com a versão instalada. Se houver uma nova, descarrega-a logo; senão diz que já tens a mais recente.
 - Android: a notificação e o ecrã bloqueado passam a ter Anterior e Seguinte em vez de recuar/avançar 10 segundos.
-- Mini-leitor: botão "Seguinte" ao lado do play/pausa (antes só se mudava de música deslizando o mini-leitor para o lado).
+- No mini-leitor, o botão ao lado de reproduzir abre a fila no iPhone e avança para a faixa seguinte nas outras plataformas.
 - Playlists, no telemóvel: segura na capa de uma música e arrasta para a mudar de sítio, sem ter de abrir "Reordenar" no menu "⋯".
 - Fotos dos artistas: passam a vir só do armazenamento da OMS Music (as que já tinhas foram copiadas para lá), nunca de outros sites. Na edição do artista, a galeria só se pode encurtar: já não se cola o endereço de uma imagem de fora.
 - Letras e fotos dos artistas: a app deixa de as ir buscar a outros serviços. Mostra as que estão na tua biblioteca; as que faltam procuram-se na página de importar (sozinhas ao importar uma música, ou na aba "Letras e imagens", todas de uma vez ou uma a uma). As letras e fotos que já tinhas ficam.
