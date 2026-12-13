@@ -1,16 +1,26 @@
+<p align="center">
+  <img src="./store/play/icon-512.png" width="84" alt="OMS Music">
+</p>
+
 # OMS Music
 
-The omelhorsite music app: library, player, offline downloads, lyrics, jams -
-one React Native codebase for iOS, Android, web and desktop, talking to the
-same backend as [omelhorsite.pt](https://omelhorsite.pt).
+Listen to your library, save albums for offline playback and follow lyrics as a track plays. Start a jam to share the queue with friends. OMS Music uses the same account and library as [O Melhor Site](https://omelhorsite.pt).
+
+<p align="center">
+  <img src="./store/play/en-US/phone/02-home.png" width="29%" alt="Home and recommendations">
+  <img src="./store/play/en-US/phone/01-player.png" width="29%" alt="Now playing">
+  <img src="./store/play/en-US/phone/04-library.png" width="29%" alt="Music library">
+</p>
 
 ## Use it
 
 - **Web** - [music.omelhorsite.pt](https://music.omelhorsite.pt)
 - **iOS · Android · macOS · Linux** - grab a build from the
-  [releases](https://github.com/afonsopc/oms-music/releases)
+  [releases](https://github.com/omelhorsite/oms-music/releases)
 
-## Hack on it
+## Local development
+
+The React Native app targets iOS, Android, web and desktop. Install Bun and set up Xcode on macOS for iOS or Android Studio for Android.
 
 ```bash
 bun install
