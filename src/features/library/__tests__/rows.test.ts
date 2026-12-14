@@ -11,7 +11,7 @@ import type { Artist } from "@/domain/artist";
 import type { Playlist } from "@/domain/playlist";
 import type { RecentCollection } from "@/lib/recentCollections";
 import {
-  buildLibraryRows,
+  buildLibraryRows, indexLibraryRows, filterLibraryRows,
   effectiveSort,
   likedLibraryRow,
   rowMatchesSearch,
@@ -294,4 +294,13 @@ it("lists only complete downloads and refreshes the library once per completion,
   expect(result()).toEqual([]);
   expect(reads).toBe(1);
   off();
+});
+
+it("filters the sorted index with the same matching and row identities", () => {
+  const rows = [likedLibraryRow("João", "Fado"), likedLibraryRow("Pão", "Paião")];
+  const index = indexLibraryRows(rows);
+  for (const q of ["", "  ", "PÁ", "paiao", "joao fado", "Fado", "ão"]) {
+    expect(filterLibraryRows(index, q)).toEqual(rows.filter(row => rowMatchesSearch(row, q)));
+  }
+  expect(filterLibraryRows(index, "paiao")[0]).toBe(rows[1]);
 });

@@ -13,6 +13,7 @@ import { useContentBottomPadding } from "@/features/shell/metrics";
 import { HeaderAvatar } from "@/features/shell/HeaderAvatar";
 import { useSessionStore } from "@/auth/session";
 import { CreatePlaylistDialog } from "@/features/playlists/CreatePlaylistDialog";
+import { DiscoveryLinks } from "@/features/discovery/Links";
 import { SpotlightCard } from "./SpotlightCard";
 import { spotlightAlbums } from "./spotlight";
 import { kvGetJson, kvSetJson } from "@/db/kv";
@@ -329,11 +330,11 @@ export default function HomeScreen() {
         <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={{ flex: 1, fontSize: 24, fontWeight: "700", color: tokens.foreground, letterSpacing: -0.8 }}>
           {name ? greeting + ", " + name : greeting}
         </Text>
-        {recentAlbums.length ? <Pressable onPress={() => router.push("/listening-history" as Href)} accessibilityRole="button"
+        <Pressable onPress={() => router.push("/listening-history" as Href)} accessibilityRole="button"
           accessibilityLabel={t("native.home.history")}
           style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
           <Icon name="history" size={21} color={tokens.foreground} />
-        </Pressable> : null}
+        </Pressable>
         <HeaderAvatar />
       </View>
       {!showError ? <SpotlightCard choices={choices} /> : null}
@@ -346,6 +347,7 @@ export default function HomeScreen() {
               loading={recentAlbumsQuery.isLoading && playlistsQuery.isLoading && localRecents.length === 0}
             />
           </View>
+          <DiscoveryLinks />
         </Section>
       ) : null}
 

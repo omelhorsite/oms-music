@@ -20,6 +20,8 @@ export const routeForTarget = (target: DeepLinkTarget): string => {
   switch (target.kind) {
     case "home":
       return `${HOME}/home`;
+    case "moments":
+      return target.passage ? `${HOME}/moments?passage=${enc(target.passage)}` : `${HOME}/moments`;
     case "liked":
       return `${HOME}/liked`;
     case "artists":

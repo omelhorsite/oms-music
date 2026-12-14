@@ -242,3 +242,22 @@ index 18203a364d17dcf3de95d22a20175308e3363889..422372f80d07eb74fbafe64521464d69
      override fun onEvents(player: Player, events: Player.Events) {
        listener.onEvents(this@MetadataInjectingPlayer, events)
      }
+diff --git a/ios/AudioModule.swift b/ios/AudioModule.swift
+--- a/ios/AudioModule.swift
++++ b/ios/AudioModule.swift
+@@ -236,5 +236,5 @@
+           let cachedItem = cachedPlayer.currentItem
+           cachedPlayer.replaceCurrentItem(with: nil)
+-          player.replaceWithPreloadedItem(cachedItem)
++          player.replaceWithPreloadedItem(cachedItem, source: source)
+         } else {
+           player.replaceCurrentSource(source: source)
+diff --git a/ios/AudioPlayer.swift b/ios/AudioPlayer.swift
+--- a/ios/AudioPlayer.swift
++++ b/ios/AudioPlayer.swift
+@@ -243,3 +243,4 @@
+-  func replaceWithPreloadedItem(_ item: AVPlayerItem?) {
++  func replaceWithPreloadedItem(_ item: AVPlayerItem?, source: AudioSource) {
++    self.source = source
+     let wasPlaying = ref.timeControlStatus == .playing
+     let wasSamplingEnabled = samplingEnabled

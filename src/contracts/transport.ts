@@ -31,6 +31,7 @@ export interface TransportActions {
   setInstrumentalVolume(volume: number): void;
   setLoopMode(mode: LoopMode): void;
   setShuffle(on: boolean): void;
+  resumeInterrupted?(snapshot: import("@/player/interrupted").Interrupted): boolean;
   setQueueIndex(visibleIndex: number): void;
   addToQueue(song: Song): void;
   playNext(song: Song): void;
@@ -41,9 +42,12 @@ export interface TransportActions {
     startIndex?: number,
     opts?: { shuffle?: boolean; context?: QueueContext | null },
   ): void;
-  /** Complete the current local, sequential playlist without reloading audio.
+  /** Complete the current local playlist without reloading audio.
    * A new order object denotes a user edit or a replacement. */
+  extendShuffle?(expectedOrder: readonly number[], complete: Song[]): boolean;
   extendQueue?(expectedOrder: readonly number[], complete: Song[]): boolean;
+  /** Change upcoming free slots only while the observed queue is still current. */
+  applyJourney?(expectedOrder: readonly number[], proposed: readonly number[]): boolean;
   /**
    * Aquecer: o dedo encostou numa música e é provável que a toque. Pede já o
    * endereço do áudio (o mesmo que o play pediria), para que o som comece

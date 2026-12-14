@@ -10,6 +10,7 @@
 export type DeepLinkTarget =
   | { kind: "home" }
   | { kind: "liked" }
+  | { kind: "moments"; passage: string | null }
   | { kind: "artists" }
   | { kind: "playlists" }
   | { kind: "search"; query: string | null }
@@ -123,6 +124,8 @@ export const parseDeepLink = (url: string): DeepLinkTarget | null => {
   switch (head.toLowerCase()) {
     case "discover":
       return { kind: "home" };
+    case "moments":
+      return { kind: "moments", passage: params.get("passage") ?? null };
     case "liked":
       return { kind: "liked" };
     case "artists":

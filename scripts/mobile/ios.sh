@@ -24,6 +24,17 @@ PROFILE="$(key Name)"
 PROFILE_DIR="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 mkdir -p "$PROFILE_DIR"
 cp "$D/music.mobileprovision" "$PROFILE_DIR/$UUID.mobileprovision"
+if [[ "${OMS_IOS_WIDGETS:-}" =~ ^(1|true)$ || "${OMS_IOS_LIVE_ACTIVITY:-}" =~ ^(1|true)$ ]]; then
+  printf %s "${MUSIC_WIDGETS_PROFILE_B64:?}" | base64 -D > "$D/widgets.mobileprovision"
+  security cms -D -i "$D/widgets.mobileprovision" > "$D/widgets.plist"
+  widget_key() { /usr/libexec/PlistBuddy -c "Print :$1" "$D/widgets.plist"; }
+  test "$(widget_key Entitlements:application-identifier)" = "$TEAM.$APP.widgets"
+  test "$(widget_key Entitlements:get-task-allow)" = false
+  WIDGET_PROFILE="$(widget_key Name)"
+  export WIDGET_PROFILE
+  cp "$D/widgets.mobileprovision" "$PROFILE_DIR/$(widget_key UUID).mobileprovision"
+fi
+unset MUSIC_WIDGETS_PROFILE_B64
 PASS="$(openssl rand -hex 32)"
 security create-keychain -p "$PASS" "$KC"
 security set-keychain-settings -lut 7200 "$KC"
@@ -33,14 +44,24 @@ unset MUSIC_P12_PASSWORD
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$PASS" "$KC" >/dev/null
 security list-keychains -d user -s "$KC"
 export PROFILE TEAM
-# Apply the profile only to the app, never to the pods or resource bundles.
+# Assign profiles only to the corresponding signed targets.
 bundle exec ruby -rxcodeproj -e '
   project = Xcodeproj::Project.open(Dir["ios/*.xcodeproj"].fetch(0))
   apps = project.targets.select { |target| target.product_type == "com.apple.product-type.application" }
   abort unless apps.one?
-  apps.first.build_configurations.each do |config|
-    config.build_settings.merge!({"CODE_SIGN_STYLE" => "Manual", "DEVELOPMENT_TEAM" => ENV.fetch("TEAM"),
-      "CODE_SIGN_IDENTITY" => "Apple Distribution", "PROVISIONING_PROFILE_SPECIFIER" => ENV.fetch("PROFILE")})
+  profiles = { apps.first => ENV.fetch("PROFILE") }
+  widgets = project.targets.select { |t| t.name == "OmsMusicWidgets" && t.product_type == "com.apple.product-type.app-extension" }
+  if ENV["WIDGET_PROFILE"]
+    abort unless widgets.one?
+    profiles[widgets.first] = ENV.fetch("WIDGET_PROFILE")
+  else
+    abort unless widgets.empty?
+  end
+  profiles.each do |target, profile|
+    target.build_configurations.each do |config|
+      config.build_settings.merge!({"CODE_SIGN_STYLE" => "Manual", "DEVELOPMENT_TEAM" => ENV.fetch("TEAM"),
+        "CODE_SIGN_IDENTITY" => "Apple Distribution", "PROVISIONING_PROFILE_SPECIFIER" => profile})
+    end
   end
   project.save'
 WS=(ios/*.xcworkspace)
@@ -59,10 +80,12 @@ for pair in "CFBundleIdentifier=$APP" "CFBundleVersion=$OMS_IOS_BUILD_NUMBER" "C
   test "$(/usr/libexec/PlistBuddy -c "Print :${pair%%=*}" "${PLISTS[0]}")" = "${pair#*=}"
 done
 bundle exec ruby -rxcodeproj -e '
+  profiles = { "pt.omelhorsite.music" => ENV.fetch("PROFILE") }
+  profiles["pt.omelhorsite.music.widgets"] = ENV["WIDGET_PROFILE"] if ENV["WIDGET_PROFILE"]
   Xcodeproj::Plist.write_to_path({
     "method" => "app-store-connect", "destination" => "export", "teamID" => ENV.fetch("TEAM"),
     "signingStyle" => "manual", "signingCertificate" => "Apple Distribution",
-    "provisioningProfiles" => { "pt.omelhorsite.music" => ENV.fetch("PROFILE") },
+    "provisioningProfiles" => profiles,
     "manageAppVersionAndBuildNumber" => false }, ARGV[0])' "$D/options.plist"
 xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportPath "$RUNNER_TEMP/music-export" -exportOptionsPlist "$D/options.plist"
 IPA=("$RUNNER_TEMP"/music-export/*.ipa)

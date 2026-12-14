@@ -308,6 +308,7 @@ export class FakeLocalState implements LocalPlaybackState {
       sleepTimer: null,
       abLoopA: null,
       abLoopB: null,
+      abLoopPass: 0,
       failedSongKeys: new Set(),
       queueContext: null,
       ...initial,

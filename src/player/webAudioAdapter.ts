@@ -159,6 +159,12 @@ export const createWebAudioAdapter = (env: WebAudioAdapterEnv = {}): AudioAdapte
   let sourceUri: string | null = null;
   /** O elemento do preload da música seguinte (criado no primeiro uso). */
   let nextMedia: WebMediaElement | null = null;
+  const cancelPreload = () => {
+    if (!nextMedia) return;
+    nextMedia.removeAttribute("src");
+    nextMedia.load();
+    nextMedia = null;
+  };
   /**
    * Bumped by every replace(): a play() promise that settles AFTER its
    * source was swapped away belongs to a dead world. Without this, the
@@ -452,6 +458,7 @@ export const createWebAudioAdapter = (env: WebAudioAdapterEnv = {}): AudioAdapte
     },
     play,
     pause,
+    cancelPreload,
     preload(uri: string): void {
       // Um segundo elemento, calado, que só busca o início da seguinte: o
       // browser guarda a resposta e o replace() que vem a seguir arranca
@@ -561,6 +568,7 @@ export const createWebAudioAdapter = (env: WebAudioAdapterEnv = {}): AudioAdapte
       applyMetadata(metadata);
     },
     remove(): void {
+      cancelPreload();
       removed = true;
       stopPump();
       clearMediaSession();

@@ -6,6 +6,12 @@ O que entra vai para "Por lançar"; o bump dá-lhe o número.
 
 ## Por lançar
 
+- Guarda um instante ou uma passagem em Momentos na Biblioteca. Podes ouvir em repetição, ajustar o intervalo, partilhar o minuto ou ensaiar duas ou mais linhas da letra.
+- No Início, Redescobrir oferece excertos de 12 segundos. Viagem permite experimentar uma ordem diferente para as próximas músicas e desfazer.
+- O Histórico mostra repetições, hora e dispositivo, permite guardar as músicas visíveis numa playlist e retomar até três filas interrompidas enquanto a app estiver aberta.
+- A Biblioteca prepara os nomes uma vez para filtrar mais depressa. O aleatório começa antes de carregar toda a playlist e é possível desfazer um movimento.
+- No iPhone, o leitor pode preparar a próxima faixa em Wi-Fi. Ao adicionar músicas à fila ou recebê-las na biblioteca, toca no aviso para as abrir.
+
 - As playlists aparecem mais depressa ao adicionar músicas. Apagar uma playlist também a retira da pesquisa e da biblioteca.
 - Podes abrir um pedido de apoio no Assistente e confirmar o texto antes de o enviar.
 - A mistura «Para esta hora» combina o teu histórico com sugestões da biblioteca.

@@ -161,6 +161,7 @@ export interface AudioAdapter {
    * pela rede. Só a web o tem; no nativo o prefetch descarrega o ficheiro.
    */
   preload?(uri: string): void;
+  cancelPreload?(): void;
   /**
    * `precise`: aterra no sample pedido em vez do ponto de sincronização mais
    * barato. Só o loop A-B o pede - um scrub a arrastar quer a resposta

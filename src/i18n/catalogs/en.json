@@ -1119,6 +1119,7 @@
       "karaokeNoSyncedLyrics": "This song has no synced lyrics yet. Generate them in the lyrics view.",
       "separationCancel": "Stop separating",
       "separationCancelFailed": "Could not stop the separation",
+      "queueAdded": "{title} · Up next ({count})",
       "queueNow": "Now",
       "queueHistory": "Already played",
       "queueHistoryShow": "Show already played",

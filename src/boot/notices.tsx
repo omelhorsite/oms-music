@@ -16,7 +16,10 @@
  * change while a notice is on screen relabels it.
  */
 import React, { useCallback, useEffect, useSyncExternalStore } from "react";
-import { Pressable, Text, View } from "react-native";
+import { router } from "expo-router";
+import { ArtworkImage } from "@/ui/ArtworkImage";
+import { useReducedMotion } from "@/ui/motion";
+import { AccessibilityInfo, Animated, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { setDownloadNoticeHandler } from "@/downloads/notices";
 import { setJamNoticeHandler } from "@/jam/notices";
@@ -44,6 +47,18 @@ export const registerNoticeHandlers = (): void => {
 const NoticeCard = ({ notice }: { notice: Notice }) => {
   const { tokens } = useTheme();
   const t = useT();
+  const action = notice.action;
+  const reduce = useReducedMotion();
+  const [offset] = React.useState(() => new Animated.Value(reduce ? 0 : -40));
+  const label = t(notice.key, notice.params);
+  useEffect(() => {
+    if (!action) return;
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(label);
+    if (reduce || action.kind !== "queue") { offset.setValue(0); return; }
+    const slide = Animated.spring(offset, { toValue: 0, speed: 18, bounciness: 7, useNativeDriver: Platform.OS !== "web" });
+    slide.start();
+    return () => slide.stop();
+  }, [action, label, offset, reduce]);
   const dismiss = useCallback(() => dismissNotice(notice.id), [notice.id]);
 
   useEffect(() => {
@@ -54,8 +69,15 @@ const NoticeCard = ({ notice }: { notice: Notice }) => {
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={dismiss}
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={label}
+      onPress={() => {
+        dismiss();
+        if (action?.kind === "song") router.push(`/song/${action.id}`);
+        if (action?.kind === "queue") router.push("/(player)/queue");
+      }}
       style={{
+        overflow: "hidden", flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44,
         backgroundColor: tokens.popover,
         borderColor: tokens.border,
         borderWidth: 1,
@@ -64,9 +86,15 @@ const NoticeCard = ({ notice }: { notice: Notice }) => {
         paddingVertical: 10,
       }}
     >
-      <Text style={{ color: tokens.popoverForeground, fontSize: 14 }}>
-        {t(notice.key, notice.params)}
-      </Text>
+      <Text numberOfLines={2} style={{ flex: 1, color: tokens.popoverForeground, fontSize: 14 }}>{label}</Text>
+      {action?.kind === "queue" && (
+        <Animated.View style={{ transform: [{ translateX: offset }, { scale: offset.interpolate({
+          inputRange: [-40, 0], outputRange: [0.7, 1], extrapolate: "clamp",
+        }) }] }}>
+          <ArtworkImage size={34} nodeId={action.artwork} />
+        </Animated.View>
+      )}
+      {action && <Text style={{ color: tokens.popoverForeground, fontSize: 21 }}>›</Text>}
     </Pressable>
   );
 };

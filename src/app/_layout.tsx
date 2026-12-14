@@ -25,6 +25,7 @@ import { hideBootSplash } from "@/features/shell/bootSplash";
 import { SessionGate } from "@/features/shell/SessionGate";
 import { routeTitle } from "@/features/shell/routeTitles";
 import { SlotProviders } from "@/features/shell/slots";
+import { startIosSurfaces } from "@/surfaces/sync";
 import { ThemeProvider, useTheme } from "@/theme/provider";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -109,6 +110,10 @@ export default function RootLayout() {
     hydrateQueryCache();
     startQueryCachePersistence();
   }, [miniplayer]);
+
+  // Live Activity da Jam, widgets e CarPlay (src/surfaces). Só iOS e só o
+  // que a build trouxer; noutros casos é um no-op.
+  useEffect(() => (miniplayer ? undefined : startIosSurfaces()), [miniplayer]);
 
   if (miniplayer) {
     return (

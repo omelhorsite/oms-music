@@ -191,6 +191,18 @@ export const createRemoteTransportDecorator =
         if (isController()) return;
         base.warm?.(song);
       },
+      resumeInterrupted: snapshot => {
+        if (isController() || !base.resumeInterrupted?.(snapshot)) return false;
+        if (isNoActive()) {
+          deps.markSelfClaim();
+          deps.claimActive("if_none");
+        }
+        return true;
+      },
+      applyJourney: (order, proposed) => !isController() && !!base.applyJourney?.(order, proposed),
+      extendShuffle: base.extendShuffle
+        ? (order, complete) => !isController() && !!base.extendShuffle?.(order, complete)
+        : undefined,
       extendQueue: base.extendQueue
         ? (order, complete) => !isController() && !!base.extendQueue?.(order, complete)
         : undefined,

@@ -294,3 +294,14 @@ export const sortLibraryRows = (
     })
     .map((entry) => entry.row);
 };
+
+/** Prepare once per collection/sort change. Keep the two fields separate so
+ * a phrase spanning title and subtitle is never a spurious match. */
+export const indexLibraryRows = (rows: LibraryRow[]) =>
+  rows.map(row => ({ row, name: normalizeText(row.name), subtitle: normalizeText(row.subtitle) }));
+
+export function filterLibraryRows(index: ReturnType<typeof indexLibraryRows>, search: string) {
+  const needle = normalizeText(search);
+  return index.filter(({ name, subtitle }) =>
+    !needle || name.includes(needle) || subtitle.includes(needle)).map(({ row }) => row);
+}

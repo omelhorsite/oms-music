@@ -22,6 +22,10 @@ import { PlayerEngineImpl } from "./engine";
 import { createExpoAudioAdapter } from "./expoAudioAdapter";
 import { createListenerSettingsPersistence } from "./persistence";
 import { publishLockScreen, routeRemoteCommand, setRemoteTrackRouter } from "./lockScreen";
+import { isCasting } from "@/cast/store";
+import { jamStore } from "@/jam/store";
+import { djStore } from "@/features/dj/station";
+import { interruptedQueues, rememberQueue } from "./interrupted";
 import { playerStore } from "./store";
 import type { AudioAdapter } from "./types";
 import {
@@ -31,6 +35,8 @@ import {
 } from "../../modules/oms-native";
 
 let engine: PlayerEngineImpl | null = null;
+
+const localSession = () => !isCasting() && !jamStore.getState().jam && !djStore.getState().active;
 
 const engineTransport = (e: PlayerEngineImpl): TransportActions => ({
   play: () => e.play(),
@@ -53,7 +59,22 @@ const engineTransport = (e: PlayerEngineImpl): TransportActions => ({
   playNext: (song) => e.playNext(song),
   removeFromQueue: (visibleIndex) => e.removeFromQueue(visibleIndex),
   reorderQueue: (fromVisible, toVisible) => e.reorderQueue(fromVisible, toVisible),
-  setQueue: (songs, startIndex, opts) => e.setQueue(songs, startIndex, opts),
+  setQueue: (songs, startIndex, opts) => {
+    const current = playerStore.getState();
+    if (localSession() && songs.length && current.queue !== songs &&
+      !(songs.length === 1 && current.queue.length === 1 && songs[0].id === current.currentSong?.id)) {
+      rememberQueue(current);
+    }
+    e.setQueue(songs, startIndex, opts);
+  },
+  resumeInterrupted: snapshot => {
+    if (!localSession() || !interruptedQueues().includes(snapshot)) return false;
+    rememberQueue(playerStore.getState(), snapshot);
+    e.resumeInterrupted(snapshot, snapshot.position, snapshot.queueContext);
+    return true;
+  },
+  applyJourney: (expected, proposed) => e.applyJourney(expected, proposed),
+  extendShuffle: (order, complete) => e.extendShuffle(order, complete),
   extendQueue: (order, complete) => e.extendQueue(order, complete),
   warm: (song) => e.warm(song),
 });

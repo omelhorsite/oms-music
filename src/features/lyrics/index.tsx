@@ -31,6 +31,8 @@ import {
   type LayoutChangeEvent,
 } from "react-native";
 import { useIsFocused } from "expo-router";
+import { useRehearsal } from "./rehearsal";
+import { BRAND } from "@/theme/tokens";
 import { useTween } from "@/ui/motion";
 import {
   nudgeLyricsOffset,
@@ -195,6 +197,7 @@ export default function LyricsBody() {
   const plain = lyricsQuery.data?.plain ?? null;
   const hasContent = !!(synced || plain);
   const lines = useMemo(() => (synced ? parseLrc(synced) : []), [synced]);
+  const rehearsal = useRehearsal(lines, focused);
   const serverWords = lyricsQuery.data?.words ?? null;
   const lineWords = useMemo(() => wordsForLines(lines, serverWords), [lines, serverWords]);
   const canAdjust = lyricsQuery.data?.can_adjust === true;
@@ -453,13 +456,13 @@ export default function LyricsBody() {
   // Center the active line whenever it changes, unless the user scrolled
   // within the grace window.
   useEffect(() => {
-    if (activeIndex < 0) return;
+    if (activeIndex < 0 || rehearsal.selecting) return;
     if (Date.now() < userScrollUntilRef.current) {
       checkActiveVisible();
       return;
     }
     scrollToLine(activeIndex, true);
-  }, [activeIndex, scrollToLine, checkActiveVisible]);
+  }, [activeIndex, scrollToLine, checkActiveVisible, rehearsal.selecting]);
 
   const onLinePress = useCallback(
     (line: LrcLine) => {
@@ -569,6 +572,7 @@ export default function LyricsBody() {
           gap: 4,
         }}
       >
+        {rehearsal.button}
         {inlineMessage ? (
           <Text
             numberOfLines={2}
@@ -631,6 +635,7 @@ export default function LyricsBody() {
         </Pressable>
       </View>
 
+      {rehearsal.status}
       <ScrollView
         ref={scrollRef}
         onLayout={(event: LayoutChangeEvent) => {
@@ -658,6 +663,7 @@ export default function LyricsBody() {
               const primary = translated ?? line.text;
               const secondary = translated ? line.text : null;
               const active = i === activeIndex;
+              const selected = rehearsal.selected(i);
               return (
                 <Pressable
                   key={i}
@@ -667,12 +673,13 @@ export default function LyricsBody() {
                       height: event.nativeEvent.layout.height,
                     };
                   }}
-                  onPress={() => onLinePress(line)}
+                  onPress={() => rehearsal.selecting ? rehearsal.pick(i) : onLinePress(line)}
+                  accessibilityState={{ selected }}
                   accessibilityRole="button"
-                  accessibilityLabel={t(`${K}.seekTo`, { line: primary || "" })}
-                  style={{ paddingVertical: 5 }}
+                  accessibilityLabel={rehearsal.selecting ? primary : t(`${K}.seekTo`, { line: primary || "" })}
+                  style={{ paddingVertical: 5, borderRadius: 8, backgroundColor: selected ? BRAND : undefined }}
                 >
-                  <SyncedLineText active={active} color={tokens.foreground}>
+                  <SyncedLineText active={active} color={selected ? "#fff" : tokens.foreground}>
                     {active && !translated && lineWords[i] ? (
                       <ActiveWords
                         words={lineWords[i] as LyricsWordLine["w"]}
@@ -686,8 +693,8 @@ export default function LyricsBody() {
                   {secondary ? (
                     <Text
                       style={{
-                        color: tokens.foreground,
-                        opacity: active ? 0.7 : 0.4,
+                        color: selected ? "#fff" : tokens.foreground,
+                        opacity: selected || active ? 0.7 : 0.4,
                         fontSize: 13,
                         lineHeight: 18,
                         marginTop: 2,

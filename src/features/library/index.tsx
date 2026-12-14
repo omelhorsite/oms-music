@@ -22,7 +22,7 @@ import {
 import { TabHeader } from "@/features/shell/TabHeader";
 import { useTabScrollToTop } from "@/features/shell/useTabScrollToTop";
 import { useContentBottomPadding, useContentTopPadding } from "@/features/shell/metrics";
-import { useT } from "@/i18n";
+import { useLocale, useT } from "@/i18n";
 import { haptics } from "@/lib/haptics";
 import { getRecentCollections, subscribeRecentCollections } from "@/lib/recentCollections";
 import { useTheme } from "@/theme/provider";
@@ -40,13 +40,13 @@ import {
   type LibraryViewMode,
 } from "@/ui";
 import { Reveal, PressableScale } from "@/ui/motion";
-import { ListSkeleton, PageState, pageType, useGutter } from "@/ui/page";
+import { ListSkeleton, PageTitle, PageState, pageType, useGutter } from "@/ui/page";
 import { getDownloadStatusReader } from "@/ui/downloadStatus";
 import { completedStore } from "./completedCollections";
 import { FilterField } from "./FilterField";
 import { useLibraryAlbums, useLibraryArtists } from "./queries";
 import {
-  buildLibraryRows,
+  buildLibraryRows, indexLibraryRows, filterLibraryRows,
   effectiveSort,
   likedLibraryRow,
   rowMatchesSearch,
@@ -180,6 +180,7 @@ const LibraryGridTile = React.memo(function LibraryGridTile({
 
 export default function LibraryScreen() {
   const t = useT();
+  const locale = useLocale();
   const router = useRouter();
   const { tokens } = useTheme();
   const gutter = useGutter();
@@ -252,7 +253,7 @@ export default function LibraryScreen() {
     [t],
   );
 
-  const rows = useMemo(
+  const sorted = useMemo(
     () => {
       return sortLibraryRows(
         buildLibraryRows(
@@ -262,7 +263,7 @@ export default function LibraryScreen() {
             artists: artistsQuery.data ?? [],
             albums: albumsQuery.data ?? [],
           },
-          search,
+          "",
           labels,
           { isOffline: (key) => downloadedKeys.has(key) },
         ),
@@ -270,8 +271,11 @@ export default function LibraryScreen() {
         recents,
       );
     },
-    [filter, playlistsQuery.data, artistsQuery.data, albumsQuery.data, search, labels, sort, recents, downloadedKeys],
+    [filter, playlistsQuery.data, artistsQuery.data, albumsQuery.data, labels, sort, recents, downloadedKeys],
   );
+
+  const index = useMemo(() => indexLibraryRows(sorted), [sorted]);
+  const rows = useMemo(() => filterLibraryRows(index, search), [index, search]);
 
   // Pinned ABOVE whatever the pills chose (owner request 2026-08-14): the
   // quick links are gone - Liked Songs lives at the top of the list itself,
@@ -337,7 +341,17 @@ export default function LibraryScreen() {
     <View style={{ gap: 12, paddingBottom: 8 }}>
       {/* Avatar a esquerda, titulo a direita: o TabHeader partilhado
           (pedido do dono 2026-08-18) - antes era o contrario. */}
-      <TabHeader title={t("components.music.Sidebar.libraryTitle")} />
+      <TabHeader>
+        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", justifyContent: "space-between" }}>
+          <PageTitle>{t("components.music.Sidebar.libraryTitle")}</PageTitle>
+          <Pressable accessibilityRole="button" onPress={() => router.push("/moments")}
+            style={({ pressed }) => ({ minHeight: 44, justifyContent: "center", opacity: pressed ? 0.6 : 1 })}>
+            <Text style={{ color: tokens.primary, fontWeight: "600" }}>
+              {({ pt: "Momentos", en: "Moments", lv: "Momenti" })[locale]}
+            </Text>
+          </Pressable>
+        </View>
+      </TabHeader>
 
       {/* Desktop pairs the view-mode cluster WITH the pills - the controls
           sit on the line of the rows they reshape, not up by the title. */}

@@ -1,7 +1,6 @@
 /**
  * Playlist detail (FR-48, FR-50, FR-52, FR-53). Three flavors:
- *  - manual: row removal + drag reorder (ONLY when fully loaded; sends the
- *    COMPLETE song-id array, optimistic with rollback) + delete;
+ *  - manual: row removal + revision-checked moves + delete;
  *  - synced (kept up to date from outside): read-only rows, "Synced"
  *    subtitle + last-synced meta, Copy + Delete only - NO edit affordance
  *    ever (the server rejects all of them including rename);
@@ -13,16 +12,14 @@
  */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
-import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { isOfflineNow } from "@/contracts/offlineFallback";
 import {
   useCopyPlaylist,
   useDeletePlaylist,
   usePlaylist,
-  useReorderPlaylist,
 } from "@/api/queries/playlists";
 import { usePlaylistSongsInfinite, useRemovePlaylistSong } from "@/api/queries/playlistSongs";
 import { useUser } from "@/api/queries/users";
-import { keys } from "@/api/queryKeys";
 import { avatarUrl } from "@/api/mediaUrl";
 import { useSessionStore } from "@/auth/session";
 import type { SongMenuItem } from "@/contracts/songMenu";
@@ -35,7 +32,6 @@ import {
   isLikedMirror,
   isMirrorPlaylist,
   isSystemPlaylist,
-  type PlaylistSong,
 } from "@/domain/playlist";
 import type { Song } from "@/domain/song";
 import { useLocale, useT } from "@/i18n";
@@ -53,13 +49,7 @@ import { ChangePlaylistArtwork, usePlaylistArtworkChange } from "./ChangePlaylis
 import { CollectionScreen } from "./CollectionScreen";
 import { loadPlaylistSongs } from "./completePlaylist";
 import { getOfflineCollectionsApi, useOfflineCollectionsVersion } from "./offlineCollections";
-
-const arrayMove = <T,>(items: readonly T[], from: number, to: number): T[] => {
-  const next = [...items];
-  const [moved] = next.splice(from, 1);
-  next.splice(to, 0, moved);
-  return next;
-};
+import { MoveFeedback, usePlaylistMoves } from "./usePlaylistMoves";
 
 export default function PlaylistScreen() {
   const params = useLocalSearchParams<{ id: string }>();
@@ -74,7 +64,6 @@ const PlaylistBody = ({ playlistId }: { playlistId: PlaylistId }) => {
   const t = useT();
   const locale = useLocale();
   const router = useRouter();
-  const qc = useQueryClient();
   const [confirmDelete, setConfirmDelete] = useState(false);
   // Drag handles only on request (the ellipsis menu): always-on reorder made
   // every row wear a grip nobody was using.
@@ -85,7 +74,6 @@ const PlaylistBody = ({ playlistId }: { playlistId: PlaylistId }) => {
   const artworkChange = usePlaylistArtworkChange(playlistId);
   const songsQuery = usePlaylistSongsInfinite(playlistId);
   const removeMutation = useRemovePlaylistSong();
-  const reorderMutation = useReorderPlaylist();
   const deleteMutation = useDeletePlaylist();
   const copyMutation = useCopyPlaylist();
 
@@ -208,7 +196,7 @@ const PlaylistBody = ({ playlistId }: { playlistId: PlaylistId }) => {
   // FR-50: row removal by JOIN-ROW id, optimistic in the mutation itself.
   const extraActionsFor = useCallback(
     (song: Song, index: number): SongMenuItem[] | undefined => {
-      if (system) return undefined;
+      if (system || !ownerIsSelf) return undefined;
       const row = rowFor(song, index);
       // A row still on its way to the server has no join id to remove yet.
       if (!row || row.id <= 0) return undefined;
@@ -227,48 +215,15 @@ const PlaylistBody = ({ playlistId }: { playlistId: PlaylistId }) => {
         },
       ];
     },
-    [system, rowFor, removeMutation, playlistId],
+    [system, ownerIsSelf, rowFor, removeMutation, playlistId],
   );
 
-  // FR-50: reorder ONLY when every page is loaded; COMPLETE song-id array;
-  // optimistic page rewrite with rollback on error.
-  const fullyLoaded = !songsQuery.hasNextPage && !songsQuery.isLoading;
-  const handleReorder = useCallback(
-    (fromVisible: number, toVisible: number) => {
-      const movedIds = arrayMove(
-        songs.map((s) => s.id),
-        fromVisible,
-        toVisible,
-      );
-      const key = keys.playlistSongs(playlistId);
-      const previous = qc.getQueryData<InfiniteData<PlaylistSong[]>>(key);
-      if (previous) {
-        const flat = previous.pages.flat();
-        const bySongId = new Map(flat.map((r) => [r.song_id, r]));
-        const reordered = movedIds
-          .map((id) => bySongId.get(id))
-          .filter((r): r is PlaylistSong => r != null);
-        const pages: PlaylistSong[][] = [];
-        let cursor = 0;
-        for (const page of previous.pages) {
-          pages.push(reordered.slice(cursor, cursor + page.length));
-          cursor += page.length;
-        }
-        qc.setQueryData<InfiniteData<PlaylistSong[]>>(key, { ...previous, pages });
-      }
-      reorderMutation.mutate(
-        { id: playlistId, songIds: movedIds },
-        {
-          onError: () => {
-            if (previous) qc.setQueryData(key, previous);
-          },
-        },
-      );
-    },
-    [songs, playlistId, qc, reorderMutation],
-  );
-
-  const canReorder = !system && fullyLoaded && songs.length > 1 && rows.every((r) => r.id > 0);
+  const { writer, notice } = usePlaylistMoves(playlistId);
+  const canReorder = ownerIsSelf && !system && !offline?.getShowOnlyDownloaded() &&
+    !isOfflineNow() && songs.length > 1 && rows.every(row => row.id > 0);
+  const handleReorder = useCallback((from: number, to: number) => {
+    if (canReorder && !isOfflineNow()) void writer.move(from, to, songs.map(s => s.id));
+  }, [canReorder, writer, songs]);
 
   const menuItems = useMemo<ActionBarMenuItem[]>(() => {
     const items: ActionBarMenuItem[] = [];
@@ -280,7 +235,7 @@ const PlaylistBody = ({ playlistId }: { playlistId: PlaylistId }) => {
         onPress: () => setReorderMode((v) => !v),
       });
     }
-    if (!system && !likedMirror) {
+    if (ownerIsSelf && !system && !likedMirror) {
       items.push({
         id: "artwork",
         label: t("components.music.ChangePlaylistArtwork.changeArtwork"),
@@ -314,7 +269,7 @@ const PlaylistBody = ({ playlistId }: { playlistId: PlaylistId }) => {
         onPress: () => copyMutation.mutate(playlistId, openCopy),
       });
     }
-    items.push({
+    if (ownerIsSelf) items.push({
       id: "delete",
       label: t("components.music.PlaylistView.deletePlaylist"),
       icon: "trash",
@@ -322,7 +277,7 @@ const PlaylistBody = ({ playlistId }: { playlistId: PlaylistId }) => {
       onPress: () => setConfirmDelete(true),
     });
     return items;
-  }, [system, mirror, viaProvider, likedMirror, artworkChange, copyMutation, playlistId, router, t, canReorder, reorderMode]);
+  }, [ownerIsSelf, system, mirror, viaProvider, likedMirror, artworkChange, copyMutation, playlistId, router, t, canReorder, reorderMode]);
 
   // Deleted elsewhere: back to the list instead of an error with a retry that
   // can never work.
@@ -354,11 +309,11 @@ const PlaylistBody = ({ playlistId }: { playlistId: PlaylistId }) => {
         }
         meta={playlist ? meta : undefined}
         owner={owner}
-        image={playlist && !likedMirror && system ? playlistArtworkSource(playlist) : undefined}
+        image={playlist && !likedMirror && (system || !ownerIsSelf) ? playlistArtworkSource(playlist) : undefined}
         artworkSlot={
           likedMirror
             ? (size) => <LikedArtwork size={size} />
-            : playlist && !system
+            : playlist && !system && ownerIsSelf
               ? // Manual playlists only: system playlists never get an editing
                 // affordance (FR-53) - the server rejects the upload anyway.
                 (size) => (
@@ -405,11 +360,15 @@ const PlaylistBody = ({ playlistId }: { playlistId: PlaylistId }) => {
             : undefined
         }
         hasMore={songsQuery.hasNextPage}
+        shufflePlaylistId={ownerIsSelf && rows.every(row => row.id > 0) ? playlistId : undefined}
         loadAllSongs={hasNextPage ? loadAll : undefined}
         expectedDownloadCount={expectedCount}
         isLoadingMore={songsQuery.isFetchingNextPage}
         onLoadMore={() => void fetchNextPage({ cancelRefetch: false })}
       />
+      {notice && (
+        <MoveFeedback notice={notice} onUndo={canReorder && writer.canUndo() ? writer.undo : undefined} />
+      )}
       <ConfirmDialog
         visible={confirmDelete}
         title={t("components.music.PlaylistView.deletePlaylist")}

@@ -145,6 +145,38 @@ describe("transitions", () => {
     }
   });
 
+  it("extends shuffled samples after a skip without changing the song, pause or seek", async () => {
+    const ctx = setup();
+    try {
+      const songs = [makeSong(7), makeSong(8), makeSong(9), makeSong(10)];
+      for (const song of songs) urlFor(ctx, song);
+      ctx.engine.setQueue([songs[1], songs[3]], 1, { shuffle: true });
+      const order = playerStore.getState().queueOrder;
+      ctx.engine.next();
+      await flush();
+      ctx.player.emitLoaded(180);
+      ctx.player.tick(23);
+      ctx.engine.pause();
+      const replacements = ctx.player.replaceLog.length;
+      expect(ctx.engine.extendShuffle(order, songs)).toBe(true);
+      await flush();
+      expect(ctx.player.currentTime).toBe(23);
+      expect(ctx.player.playing).toBe(false);
+      expect(ctx.player.replaceLog).toHaveLength(replacements);
+      const state = playerStore.getState();
+      expect(state.currentSong?.id).toBe(8);
+      expect(state.queueOrder.slice(0, 2)).toEqual([3, 1]);
+      expect(state.queueIndex).toBe(1);
+      expect(ctx.engine.extendShuffle(order, songs)).toBe(false);
+      ctx.engine.playNext(makeSong(11));
+      expect(ctx.engine.extendShuffle(state.queueOrder, songs)).toBe(false);
+      ctx.engine.setShuffle(false);
+      expect(playerStore.getState().currentSong?.id).toBe(8);
+    } finally {
+      ctx.engine.dispose();
+    }
+  });
+
   it("discards stale completions after queue edits, replacements, shuffle or a different prefix", () => {
     const ctx = setup();
     try {
@@ -1264,4 +1296,71 @@ describe("warm (o dedo encostou numa linha)", () => {
     expect(ctx.resolver.control.calls).toEqual([]);
     ctx.engine.dispose();
   });
+});
+
+it("resuming the same song in a shuffled session seeks and restores the exact occurrence", async () => {
+  const ctx = setup();
+  try {
+    const song = makeSong(3);
+    urlFor(ctx, song);
+    ctx.engine.setQueue([song]);
+    await flush();
+    const order = [2,0,1];
+    const context = { kind: "playlist" as const, key: "77" };
+    ctx.engine.resumeInterrupted({ queue: [song, makeSong(5), song], queueOrder: order, queueIndex: 1, shuffle: true }, 53, context);
+    await flush();
+    ctx.player.emitLoaded(200);
+    expect(ctx.player.seekLog).toContain(53);
+    expect(ctx.player.playing).toBe(true);
+    expect(playerStore.getState().queueContext).toBe(context);
+    expect(playerStore.getState().queueOrder).not.toBe(order);
+    expect(playerStore.getState().queueOrder).toEqual(order);
+    expect(playerStore.getState().queueIndex).toBe(1);
+  } finally { ctx.engine.dispose(); }
+});
+
+it("prepares only the next song and releases it on repeat one", async () => {
+  const ctx = setup();
+  try {
+    const songs = [makeSong(5), makeSong(7), makeSong(8)];
+    const staged: string[] = [];
+    Object.assign(ctx.player, {
+      preload: (uri: string) => staged.push(uri),
+      cancelPreload: () => staged.push("cleared"),
+    });
+    songs.forEach(song => urlFor(ctx, song));
+    ctx.engine.setQueue(songs, 0, { shuffle: false });
+    await flush();
+    ctx.player.emitLoaded(200);
+    ctx.player.tick(179);
+    await flush();
+    expect(staged.length).toBe(1);
+    expect(staged[0].startsWith("http://cdn/7")).toBe(true);
+    ctx.engine.setLoopMode("one");
+    ctx.player.tick(1);
+    await flush();
+    expect(staged.slice(1)).toEqual(["cleared"]);
+  } finally { ctx.engine.dispose(); }
+});
+
+it("rehearsal restores the original mix before changing songs and never persists temporary levels", async () => {
+  const ctx = setup();
+  try {
+    const songs = [makeSong(5), makeSong(6)];
+    songs.forEach(song => urlFor(ctx, song));
+    ctx.engine.setQueue(songs);
+    await flush();
+    const before = playerStore.getState();
+    const end = ctx.engine.beginRehearsal();
+    ctx.engine.setVocalVolume(0.5, false);
+    ctx.engine.setPlaybackMode("custom", false);
+    ctx.engine.next();
+    expect(playerStore.getState().vocalVolume).toBe(before.vocalVolume);
+    expect(playerStore.getState().playbackMode).toBe(before.playbackMode);
+    expect(playerStore.getState().separationEnabled).toBe(before.separationEnabled);
+    expect(ctx.saved).toEqual([]);
+    ctx.engine.setVocalVolume(0.3);
+    end();
+    expect(playerStore.getState().vocalVolume).toBe(0.3);
+  } finally { ctx.engine.dispose(); }
 });

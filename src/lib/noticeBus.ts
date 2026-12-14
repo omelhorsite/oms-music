@@ -4,14 +4,19 @@
  */
 import type { IcuParams } from "@/i18n/icu";
 
-const MAX_VISIBLE = 3;
+import type { FsNodeId } from "@/domain/ids";
+import { onAccountChange } from "./accountScope";
+
+type Action = { kind: "song"; id: number } | { kind: "queue"; artwork: FsNodeId | null };
 
 export interface Notice {
+  action?: Action;
   id: number;
   key: string;
   params?: IcuParams;
 }
 
+const MAX_VISIBLE = 3;
 let nextId = 1;
 let notices: Notice[] = [];
 const listeners = new Set<() => void>();
@@ -19,6 +24,11 @@ const listeners = new Set<() => void>();
 const emit = (): void => {
   for (const cb of listeners) cb();
 };
+
+onAccountChange(() => {
+  notices = [];
+  emit();
+});
 
 export const subscribeNotices = (cb: () => void): (() => void) => {
   listeners.add(cb);
@@ -30,9 +40,9 @@ export const subscribeNotices = (cb: () => void): (() => void) => {
 export const getNotices = (): Notice[] => notices;
 
 /** Adds a notice; identical consecutive keys collapse into the newest one. */
-export const pushNotice = (key: string, params?: IcuParams): void => {
+export const pushNotice = (key: string, params?: IcuParams, action?: Action): void => {
   const withoutDuplicate = notices.filter((n) => n.key !== key);
-  const notice: Notice = { id: nextId, key, params };
+  const notice: Notice = { id: nextId, key, params, ...(action && { action }) };
   nextId += 1;
   notices = [...withoutDuplicate, notice].slice(-MAX_VISIBLE);
   emit();

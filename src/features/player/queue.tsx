@@ -31,12 +31,16 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, Text, View } from "react-native";
+import { useRouter, type Href } from "expo-router";
+import { useDiscoveryCopy } from "@/features/discovery/copy";
+import { closePlayerSheet } from "./sheet/sheetStore";
 import { useLikedIds } from "@/api/queries/likedSongs";
 import { getTransport } from "@/contracts/transport";
 import type { SongMenuItem } from "@/contracts/songMenu";
 import type { LoopMode, QueueContext } from "@/domain/playback";
 import { isDjClip, type Song } from "@/domain/song";
 import { useT } from "@/i18n";
+import { useJamStore } from "@/jam/store";
 import { getRecentCollections } from "@/lib/recentCollections";
 import { getPlaybackView, usePlaybackView } from "@/remote/mirror";
 import { useTheme } from "@/theme/provider";
@@ -201,6 +205,10 @@ const useQueueSource = (): string | null => {
 };
 
 export default function QueueBody() {
+  const router = useRouter();
+  const discovery = useDiscoveryCopy();
+  const jam = useJamStore(s => !!s.jam);
+  const localMix = usePlaybackView(v => !v.passive && v.queueContext?.kind !== "album");
   const t = useT();
   const { tokens } = useTheme();
   const queue = usePlaybackView((v) => v.queue);
@@ -417,6 +425,12 @@ export default function QueueBody() {
           <SectionLabel>{t(`${K}.upNext`)}</SectionLabel>
           <UpNextMeta sections={sections} />
         </View>
+        {localMix && !jam && sections.upcoming.length >= 2 && <Pressable
+          onPress={() => { closePlayerSheet(); router.push("/journey" as Href); }}
+          accessibilityRole="link" accessibilityLabel={discovery.journey}
+          style={{ minHeight: 44, paddingHorizontal: 8, justifyContent: "center" }}>
+          <Text style={{ color: tokens.foreground, fontWeight: "600", fontSize: 14 }}>{discovery.journey}</Text>
+        </Pressable>}
         <QueueToggle
           icon="shuffle"
           active={shuffle}

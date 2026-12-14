@@ -2,6 +2,7 @@
  * Liga as acções de `playActions` ao transporte, à Jam e ao haptics (ver o
  * comentário de lá para as regras).
  */
+import { showQueueAddition } from "@/features/home/queueFeedback";
 import { useMemo } from "react";
 import { getTransport } from "@/contracts/transport";
 import type { Song } from "@/domain/song";
@@ -61,7 +62,8 @@ export const useSearchPlayback = (): SearchPlayback => {
       },
       playNext: (song) => {
         haptics.tap();
-        queueSearchSong(song, deps());
+        const length = getPlaybackView().queueOrder.length;
+        if (queueSearchSong(song, deps()) === "queued") showQueueAddition(song, length);
       },
     };
   }, [canPropose]);
