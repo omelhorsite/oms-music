@@ -78,7 +78,9 @@ export const registerSocial = (): void => {
       });
     },
     onMusicNotification: (notification) => {
-      pushNotice(`native.notifications.${notification.key}`, notification.params);
+      const id = notification.songId;
+      pushNotice(`native.notifications.${notification.key}`, notification.params,
+        id && changesLibrary(notification) ? { kind: "song", id } : undefined);
       void queryClient.invalidateQueries({ queryKey: keys.musicNotifications });
       if (changesLibrary(notification)) scheduleLibraryRefresh();
     },
@@ -87,6 +89,8 @@ export const registerSocial = (): void => {
   useSessionStore.subscribe(sync);
   subscribeAuthReady(sync);
   registerLogoutTask(() => {
+    if (libraryTimer) clearTimeout(libraryTimer);
+    libraryTimer = null;
     friends?.stop();
     notifications?.stop();
   });

@@ -13,7 +13,7 @@ import { useAuthReady } from "@/auth/guard";
 import { withOfflineFallback } from "@/contracts/offlineFallback";
 import { isApiError } from "@/domain/api";
 import { useSearchPages } from "./searchPages";
-import type { PlaylistId, SongId } from "@/domain/ids";
+import type { PlaylistId } from "@/domain/ids";
 import type { Playlist } from "@/domain/playlist";
 import { forgetRecentCollection, getRecentCollections } from "@/lib/recentCollections";
 import { onAccountChange } from "@/lib/accountScope";
@@ -206,18 +206,6 @@ export const useDeletePlaylist = () => {
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: keys.playlists.all });
-    },
-  });
-};
-
-/** Complete song-id order; refetches the pages afterwards (FR-50). */
-export const useReorderPlaylist = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, songIds }: { id: PlaylistId; songIds: SongId[] }) =>
-      oms().music.playlists.reorder(id, songIds),
-    onSettled: (_data, _error, { id }) => {
-      void qc.invalidateQueries({ queryKey: keys.playlistSongs(id) });
     },
   });
 };

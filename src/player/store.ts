@@ -86,6 +86,8 @@ export interface PlayerStoreState {
    */
   abLoopA: number | null;
   abLoopB: number | null;
+  /** Returns to A in this interval, reset whenever the marks change. */
+  abLoopPass: number;
   failedSongKeys: ReadonlySet<SongKey>;
   /** De que colecção a fila actual nasceu; null = músicas escolhidas à unidade. */
   queueContext: QueueContext | null;
@@ -122,6 +124,7 @@ export const initialPlayerState: PlayerStoreState = {
   sleepTimer: null,
   abLoopA: null,
   abLoopB: null,
+  abLoopPass: 0,
   failedSongKeys: new Set<SongKey>(),
   queueContext: null,
 };

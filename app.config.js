@@ -3,6 +3,7 @@ const config = require("./app.json");
 // lêem-na de lá (bun run version:bump; docs/DEVELOPMENT.md, "Versões").
 const { version } = require("./package.json");
 const { iosBuildNumberProblem } = require("./scripts/ios-build-number");
+const { surfaceOptionsFromEnv } = require("./modules/oms-surfaces/plugin/options");
 
 // Fora do manifest do build da Play (tools:node="remove", vence as das
 // bibliotecas). A app não grava som, não usa biometria, não desenha por cima
@@ -109,6 +110,22 @@ module.exports = () => {
       },
     ],
   ];
+  // Superfícies do iOS fora da app (docs/ios-surfaces.md): widgets, a Live
+  // Activity da Jam e o CarPlay. Cada uma pede uma capacidade que o perfil
+  // de distribuição ainda não tem (App Group, extensão com perfil próprio,
+  // com.apple.developer.carplay-audio), por isso só entram com a variável:
+  //
+  //     OMS_IOS_WIDGETS=1        widget "A tocar" + App Group
+  //     OMS_IOS_LIVE_ACTIVITY=1  Live Activity da Jam (extensão, sem App Group)
+  //     OMS_IOS_CARPLAY=1        cena CarPlay áudio + entitlement
+  //
+  // Sem nenhuma, o plugin não gera alvo nem entitlements e a build é a de
+  // sempre; o módulo nativo vai na mesma e fica inerte.
+  expo.plugins.push([
+    "./modules/oms-surfaces/app.plugin.js",
+    surfaceOptionsFromEnv(process.env, expo.ios.bundleIdentifier),
+  ]);
+
   if (expo.ios?.infoPlist && !expo.ios.infoPlist.NSLocalNetworkUsageDescription) {
     expo.ios = {
       ...expo.ios,

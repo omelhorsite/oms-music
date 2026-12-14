@@ -129,3 +129,18 @@ describe("prefetch avisa quem pediu", () => {
     expect(got).toEqual(["http://cdn/n1"]);
   });
 });
+
+it("a late prefetch after a queue change cannot overwrite a new attempt for the same song", async () => {
+  const calls: ((uri: string) => void)[] = [];
+  const resolver = new PresignedResolver(() => new Promise(resolve => calls.push(resolve)), Date.now);
+  const key = toSongKey(1 as never);
+  const staged: string[] = [];
+  resolver.prefetch(key, "n", url => staged.push(url));
+  resolver.clearPrefetched();
+  resolver.prefetch(key, "n", url => staged.push(url));
+  calls[1]("new");
+  calls[0]("outdated");
+  await flush();
+  expect(staged).toEqual(["new"]);
+  expect(resolver.takePrefetched(key, "n")).toBe("new");
+});

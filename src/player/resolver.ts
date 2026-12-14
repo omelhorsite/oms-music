@@ -19,6 +19,7 @@ interface CacheEntry {
 export class PresignedResolver {
   private readonly cache = new Map<FsNodeId, CacheEntry>();
   private readonly inFlight = new Map<FsNodeId, Promise<string>>();
+  private prefetchGeneration = 0;
   private prefetched: PrefetchedUrl | null = null;
   private prefetchInFlightSongKey: SongKey | null = null;
   /**
@@ -100,18 +101,20 @@ export class PresignedResolver {
       return;
     }
     if (this.prefetchInFlightSongKey === songKey) return;
+    const generation = ++this.prefetchGeneration;
     this.prefetchInFlightSongKey = songKey;
     const epoch = this.epoch;
     const nodeEp = this.epochOf(nodeId);
     void this.resolveDataUrl(nodeId)
       .then((url) => {
         if (epoch !== this.epoch || nodeEp !== this.epochOf(nodeId)) return;
+        if (generation !== this.prefetchGeneration) return;
         this.prefetched = { songKey, nodeId, url, resolvedAt: this.now() };
         onResolved?.(url);
       })
       .catch(() => undefined)
       .finally(() => {
-        if (this.prefetchInFlightSongKey === songKey) this.prefetchInFlightSongKey = null;
+        if (generation === this.prefetchGeneration) this.prefetchInFlightSongKey = null;
       });
   }
 
@@ -135,6 +138,8 @@ export class PresignedResolver {
   }
 
   clearPrefetched(): void {
+    this.prefetchGeneration++;
+    this.prefetchInFlightSongKey = null;
     this.prefetched = null;
   }
 

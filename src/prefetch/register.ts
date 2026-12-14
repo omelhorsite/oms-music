@@ -34,7 +34,8 @@ import {
 } from "@/downloads/offlineLibrary";
 import { getDownloadSettings, subscribeDownloadSettings } from "@/downloads/settings";
 import { revokePrefetch, setPrefetchHost, stopPrefetch, type PrefetchHost } from "./driver";
-import type { PrefetchGates } from "./gates";
+import { checkPreloadGate, installPreloadGate } from "@/player/nativePreload";
+import { prefetchAllowed, type PrefetchGates } from "./gates";
 
 // ---------------------------------------------------------------------------
 // Network snapshot
@@ -73,6 +74,7 @@ export const setPrefetchNetworkSnapshot = (state: NetInfoState): void => {
   // Losing WiFi (or landing on a metered link) has to reach the transfer that
   // is ALREADY running, not just the next one the driver would arm.
   revokePrefetch();
+  checkPreloadGate();
 };
 
 const refreshSnapshotSoon = (): void => {
@@ -185,6 +187,13 @@ export const registerPrefetch = (): void => {
   if (Platform.OS === "web") return;
 
   setPrefetchHost(nativeHost);
+  installPreloadGate(() => {
+    const policy = gates();
+    return policy.onWifi && prefetchAllowed(policy);
+  });
+  subscribeManualOffline(checkPreloadGate);
+  subscribeOnlineState(checkPreloadGate);
+  subscribeDownloadSettings(checkPreloadGate);
   // Every gate SOURCE, wired to an immediate re-evaluation. Reading the gates
   // at fire time only covers arm -> fire; a user who flips GO OFFLINE (or turns
   // the predictive tier off) while a guess is streaming has to see it stop

@@ -1119,6 +1119,7 @@
       "karaokeNoSyncedLyrics": "Šai dziesmai vēl nav sinhronizētu vārdu. Izveido tos vārdu skatā.",
       "separationCancel": "Apturēt atdalīšanu",
       "separationCancelFailed": "Neizdevās apturēt atdalīšanu",
+      "queueAdded": "{title} · Tālāk ({count})",
       "queueNow": "Tagad",
       "queueHistory": "Jau noklausītās",
       "queueHistoryShow": "Rādīt jau noklausītās",

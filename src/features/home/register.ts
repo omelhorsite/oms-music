@@ -19,7 +19,9 @@ import {
 import { getTransport } from "@/contracts/transport";
 import { primaryArtistSegment } from "@/domain/format";
 import { songAlbumRoute, songArtistRoute } from "@/lib/routes";
-import { usePlaybackView } from "@/remote/mirror";
+import { showQueueAddition } from "./queueFeedback";
+import { haptics } from "@/lib/haptics";
+import { getPlaybackView, usePlaybackView } from "@/remote/mirror";
 import { openAddToPlaylist } from "@/features/playlists/addToPlaylist";
 
 /** Play / Pause: label flips when this row IS the current song and playing.
@@ -74,7 +76,12 @@ const usePlayNextSlot: SongMenuSlotHook = (ctx) => [
     id: "playNext",
     labelKey: "components.music.SongCard.playNext",
     icon: "list-start",
-    onPress: () => getTransport().playNext(ctx.song),
+    onPress: () => {
+      const length = getPlaybackView().queueOrder.length;
+      getTransport().playNext(ctx.song);
+      haptics.tap();
+      showQueueAddition(ctx.song, length);
+    },
   },
 ];
 
@@ -83,7 +90,12 @@ const useAddToQueueSlot: SongMenuSlotHook = (ctx) => [
     id: "addToQueue",
     labelKey: "components.music.SongCard.addToQueue",
     icon: "list-plus",
-    onPress: () => getTransport().addToQueue(ctx.song),
+    onPress: () => {
+      const length = getPlaybackView().queueOrder.length;
+      getTransport().addToQueue(ctx.song);
+      haptics.tap();
+      showQueueAddition(ctx.song, length);
+    },
   },
 ];
 

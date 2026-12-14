@@ -8,6 +8,35 @@
 import type { LoopMode, QueueState } from "@/domain/playback";
 import type { Song } from "@/domain/song";
 
+// A backing index identifies an occurrence, even if the same song appears
+// twice. Orders are immutable. Releasing an order also releases its metadata.
+// A foreign/legacy order has no provenance: don't guess which rows are safe.
+const manual = new WeakMap<readonly number[], ReadonlySet<number>>();
+
+export const manualQueueEntries = (order: readonly number[]) => manual.get(order);
+
+export const markManualQueueEntries = (order: number[], backing: Iterable<number>): number[] => {
+  manual.set(order, new Set(backing));
+  return order;
+};
+
+export const inheritManualEntries = (order: readonly number[], next: number[], added?: number): number[] => {
+  const prior = manual.get(order);
+  if (prior) manual.set(next, added == null ? prior : new Set([...prior, added]));
+  return next;
+};
+
+/** Atomic compare-and-swap. Never mutate the cursor, history, or manual slots. */
+export const journeyQueue = (
+  state: QueueState, expected: readonly number[], proposed: readonly number[],
+): QueueState => {
+  const pinned = manual.get(expected);
+  if (!pinned || expected !== state.queueOrder || !isPermutation(proposed, state.queue.length)) return state;
+  if (expected.some((item, i) => (i <= state.queueIndex || pinned.has(item)) && item !== proposed[i])) return state;
+  if (expected.every((item, i) => item === proposed[i])) return state;
+  return { ...state, queueOrder: inheritManualEntries(expected, [...proposed]) };
+};
+
 export const identityOrder = (length: number): number[] =>
   Array.from({ length }, (_, i) => i);
 
@@ -62,23 +91,46 @@ export const setQueue = (
   if (!shuffle) {
     return {
       queue: songs,
-      queueOrder: ids,
+      queueOrder: markManualQueueEntries(ids, []),
       queueIndex: startIndex !== undefined ? clampIndex(startIndex, songs.length) : 0,
       shuffle: false,
     };
   }
   if (startIndex === undefined || songs.length === 0) {
-    return { queue: songs, queueOrder: shuffleArray(ids, rng), queueIndex: 0, shuffle: true };
+    return { queue: songs, queueOrder: markManualQueueEntries(shuffleArray(ids, rng), []), queueIndex: 0, shuffle: true };
   }
   const start = clampIndex(startIndex, songs.length);
   const rest = ids.filter((i) => i !== start);
   return {
     queue: songs,
-    queueOrder: [start, ...shuffleArray(rest, rng)],
+    queueOrder: markManualQueueEntries([start, ...shuffleArray(rest, rng)], []),
     queueIndex: 0,
     shuffle: true,
   };
 };
+
+/** Keep the sampled prefix in playback order, but restore canonical indices
+ * so turning shuffle off later reveals the real playlist. Never replace
+ * metadata already updated in the player or jump back to the first song. */
+export function extendShuffle(state: QueueState, complete: Song[]): QueueState | null {
+  if (!state.shuffle || !state.queue.length || complete.length < state.queue.length) return null;
+  const indices = new Map(complete.map((song, i) => [song.id, i]));
+  if (indices.size !== complete.length) return null;
+  const queue = complete.slice();
+  const prefix: number[] = [];
+  for (const i of state.queueOrder) {
+    const song = state.queue[i];
+    const index = indices.get(song.id);
+    if (index == null) return null;
+    queue[index] = song;
+    prefix.push(index);
+    indices.delete(song.id);
+  }
+  const queueOrder = prefix.concat(shuffleArray([...indices.values()]));
+  const pinned = manualQueueEntries(state.queueOrder);
+  if (pinned) markManualQueueEntries(queueOrder, prefix.filter((_, i) => pinned.has(state.queueOrder[i])));
+  return { ...state, queue, queueOrder };
+}
 
 export const setQueueIndex = (state: QueueState, visibleIndex: number): QueueState => ({
   ...state,
@@ -103,7 +155,7 @@ export const setShuffle = (
       return {
         ...state,
         shuffle: true,
-        queueOrder: shuffleArray(identityOrder(state.queue.length), rng),
+        queueOrder: inheritManualEntries(state.queueOrder, shuffleArray(identityOrder(state.queue.length), rng)),
         queueIndex: 0,
       };
     }
@@ -111,14 +163,14 @@ export const setShuffle = (
     return {
       ...state,
       shuffle: true,
-      queueOrder: [currentIdx, ...shuffleArray(rest, rng)],
+      queueOrder: inheritManualEntries(state.queueOrder, [currentIdx, ...shuffleArray(rest, rng)]),
       queueIndex: 0,
     };
   }
   return {
     ...state,
     shuffle: false,
-    queueOrder: identityOrder(state.queue.length),
+    queueOrder: inheritManualEntries(state.queueOrder, identityOrder(state.queue.length)),
     queueIndex: clampIndex(currentIdx ?? 0, state.queue.length),
   };
 };
@@ -127,7 +179,7 @@ export const setShuffle = (
 export const addToQueue = (state: QueueState, song: Song): QueueState => ({
   ...state,
   queue: [...state.queue, song],
-  queueOrder: [...state.queueOrder, state.queue.length],
+  queueOrder: inheritManualEntries(state.queueOrder, [...state.queueOrder, state.queue.length], state.queue.length),
 });
 
 /** Append to queue; splice its backing index into order at queueIndex + 1. */
@@ -137,7 +189,7 @@ export const playNext = (state: QueueState, song: Song): QueueState => {
   return {
     ...state,
     queue: [...state.queue, song],
-    queueOrder: [...state.queueOrder.slice(0, pos), newIdx, ...state.queueOrder.slice(pos)],
+    queueOrder: inheritManualEntries(state.queueOrder, [...state.queueOrder.slice(0, pos), newIdx, ...state.queueOrder.slice(pos)], newIdx),
   };
 };
 
@@ -171,7 +223,7 @@ export const reorderQueue = (
   } else if (fromVisible > state.queueIndex && toVisible <= state.queueIndex) {
     newIndex = state.queueIndex + 1;
   }
-  return { ...state, queueOrder: newOrder, queueIndex: newIndex };
+  return { ...state, queueOrder: inheritManualEntries(state.queueOrder, newOrder, moved), queueIndex: newIndex };
 };
 
 /**
@@ -187,6 +239,11 @@ export const removeFromQueue = (state: QueueState, visibleIndex: number): QueueS
   const newOrder = state.queueOrder.filter((_, i) => i !== visibleIndex);
   const newQueue = state.queue.filter((_, i) => i !== removedSongIdx);
   const remappedOrder = newOrder.map((idx) => (idx > removedSongIdx ? idx - 1 : idx));
+  const prior = manual.get(state.queueOrder);
+  if (prior) {
+    markManualQueueEntries(remappedOrder, [...prior].filter(i => i !== removedSongIdx)
+      .map(i => i > removedSongIdx ? i - 1 : i));
+  }
   return {
     ...state,
     queue: newQueue,
@@ -256,7 +313,7 @@ export const insertJamProposal = (state: QueueState, song: Song): QueueState => 
   return {
     ...state,
     queue: [...state.queue, song],
-    queueOrder: [...state.queueOrder.slice(0, pos), newIdx, ...state.queueOrder.slice(pos)],
+    queueOrder: inheritManualEntries(state.queueOrder, [...state.queueOrder.slice(0, pos), newIdx, ...state.queueOrder.slice(pos)], newIdx),
   };
 };
 

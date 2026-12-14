@@ -183,6 +183,9 @@ jobs:
     timeout-minutes: 120
     env:
       OMS_PAID_TEAM: '1'
+      OMS_IOS_WIDGETS: ${{ vars.OMS_IOS_WIDGETS }}
+      OMS_IOS_LIVE_ACTIVITY: ${{ vars.OMS_IOS_LIVE_ACTIVITY }}
+      OMS_IOS_CARPLAY: ${{ vars.OMS_IOS_CARPLAY }}
       BUNDLE_GEMFILE: ${{ github.workspace }}/scripts/mobile/Gemfile
       FASTLANE_OPT_OUT: '1'
       FASTLANE_SKIP_UPDATE_CHECK: '1'
@@ -208,6 +211,7 @@ jobs:
       - id: signing
         name: Assinar para distribuição
         env:
+          MUSIC_WIDGETS_PROFILE_B64: ${{ secrets.MUSIC_WIDGETS_PROFILE_B64 }}
           MUSIC_PROFILE_B64: ${{ secrets.MUSIC_PROFILE_B64 }}
           MUSIC_P12_B64: ${{ secrets.MUSIC_P12_B64 }}
           MUSIC_P12_PASSWORD: ${{ secrets.MUSIC_P12_PASSWORD }}

@@ -24,6 +24,7 @@ import { getPlaybackInterceptor } from "@/contracts/playbackInterceptor";
 import { getStemFileProvider } from "@/contracts/stemFiles";
 import { getStemMixer } from "@/contracts/stemMixer";
 import * as ops from "./queueOps";
+import { interruptPreview } from "./previewInterrupt";
 import {
   abLoopActive,
   abLoopJumpTarget,
@@ -393,6 +394,15 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
     this.handleSongTransition("user", { reassert: true });
   }
 
+  extendShuffle(expectedOrder: readonly number[], complete: Song[]): boolean {
+    if (this.q.queueOrder !== expectedOrder) return false;
+    const next = ops.extendShuffle(this.q, complete);
+    if (!next) return false;
+    this.q = next;
+    this.syncQueue();
+    return true;
+  }
+
   /** Append a verified tail in one operation. Queue edits replace queueOrder,
    * but pause, skip, seek and metadata updates leave that array intact. */
   extendQueue(expectedOrder: readonly number[], complete: Song[]): boolean {
@@ -403,9 +413,17 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
     this.q = {
       ...this.q,
       queue: queue.concat(complete.slice(queue.length)),
-      queueOrder: ops.identityOrder(complete.length),
+      queueOrder: ops.inheritManualEntries(queueOrder, ops.identityOrder(complete.length)),
     };
     // No handleSongTransition: the current song, its seek and its source stay put.
+    this.syncQueue();
+    return true;
+  }
+
+  applyJourney(expected: readonly number[], proposed: readonly number[]): boolean {
+    const next = ops.journeyQueue(this.q, expected, proposed);
+    if (next === this.q) return false;
+    this.q = next;
     this.syncQueue();
     return true;
   }
@@ -505,6 +523,15 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
     }
   }
 
+  resumeInterrupted(state: QueueState, position: number, context: QueueContext | null): void {
+    // These are our own immutable orders. Preserve manual slots and duplicate
+    // occurrences exactly as they were, even in a shuffled queue.
+    const { queue, queueOrder, queueIndex, shuffle } = state;
+    this.q = { queue, queueOrder: ops.inheritManualEntries(queueOrder, [...queueOrder]), queueIndex, shuffle };
+    this.syncQueue(context);
+    this.handleSongTransition("user", { seed: { position, paused: false } });
+  }
+
   adoptSnapshot(
     s: QueueState,
     opts: { position: number; paused: boolean; cause: "hydration" | "activation"; context?: QueueContext | null },
@@ -530,7 +557,13 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
 
   // ----- transport ----------------------------------------------------------
 
+  private playMainAudio(): void {
+    interruptPreview();
+    this.player.play();
+  }
+
   play(): void {
+    interruptPreview();
     tracePlayback("intent.play", { pos: this.player.currentTime });
     this.intendedPlay = true;
     // Pressing play IS the user gesture the autoplay affordance asked for;
@@ -556,7 +589,7 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
       this.beginLoad(song, { autoplay: true, fresh: false });
       return;
     }
-    this.player.play();
+    this.playMainAudio();
   }
 
   pause(): void {
@@ -634,6 +667,7 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
   }
 
   setLoopMode(m: LoopMode): void {
+    if (this.loopMode() !== m) this.cancelPreload();
     playerStore.setState({ loopMode: m });
     this.deps.persistence.save({ loopMode: m });
   }
@@ -652,16 +686,44 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
     this.player.setPitchCorrection?.(on);
   }
 
-  setPlaybackMode(m: PlaybackMode): void {
+  private rehearsal: Pick<ReturnType<typeof playerStore.getState>,
+    "playbackMode" | "separationEnabled" | "vocalVolume" | "instrumentalVolume"> | null = null;
+
+  /** The temporary mix never leaks into saved listening preferences. */
+  beginRehearsal(): () => void {
+    const { playbackMode, separationEnabled, vocalVolume, instrumentalVolume } = playerStore.getState();
+    const previous = { playbackMode, separationEnabled, vocalVolume, instrumentalVolume };
+    this.rehearsal = previous;
+    this.setPlaybackMode("original", false);
+    return () => {
+      if (this.rehearsal !== previous) return;
+      this.rehearsal = null;
+      this.setVocalVolume(vocalVolume, false);
+      this.setInstrumentalVolume(instrumentalVolume, false);
+      this.setPlaybackMode(playbackMode, false);
+      this.setSeparationEnabled(separationEnabled, false);
+    };
+  }
+
+  private restoreBeforeTransition(): void {
+    if (!this.rehearsal) return;
+    // The next load reads this state directly. Changing the mode through
+    // the normal setter here would trigger another load of the outgoing song.
+    playerStore.setState(this.rehearsal);
+    this.rehearsal = null;
+  }
+
+  setPlaybackMode(m: PlaybackMode, persist = true): void {
     const prev = playerStore.getState().playbackMode;
     if (m === prev) return;
+    this.cancelPreload();
     playerStore.setState({ playbackMode: m });
-    this.deps.persistence.save({ playbackMode: m });
+    if (persist) this.deps.persistence.save({ playbackMode: m });
     // Any non-original mode IS separation in use: keep the pair this device
     // publishes self-consistent. Adoption applies `separation_enabled` AFTER
     // the mode (remote/adoption.ts), so a remote snapshot still lands verbatim.
     if (m !== "original" && !playerStore.getState().separationEnabled) {
-      this.setSeparationEnabled(true);
+      this.setSeparationEnabled(true, persist);
     }
     const song = ops.currentSongOf(this.q);
     if (!song || song.audio_url) {
@@ -707,6 +769,21 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
     this.publishAbLoop();
   }
 
+  /** Arm a complete local interval atomically, even while the source loads. */
+  setAbLoopRange(start: number, end: number): boolean {
+    const song = ops.currentSongOf(this.q);
+    const duration = (this.player.hasSource && !this.loadInFlight() && playerStore.getState().duration) || song?.duration || 0;
+    if (!song || !Number.isFinite(start) || !Number.isFinite(end) ||
+        start < 0 || !(end <= duration)) return false;
+    const next = markB(markA(emptyAbLoop(), start, duration), end, duration);
+    if (!abLoopActive(next)) return false;
+    this.cancelAbJumpTimer();
+    this.abJumpStartedAt = null;
+    this.abLoop = next;
+    this.publishAbLoop();
+    return true;
+  }
+
   clearAbLoop(): void {
     if (this.abLoop.a === null && this.abLoop.b === null) return;
     this.abLoop = emptyAbLoop();
@@ -746,8 +823,12 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
     this.cancelAbJumpTimer();
     this.abJumpStartedAt = this.now();
     tracePlayback("abloop.jump", { from, to: target });
-    void this.seekWithRetry(target, "ab-loop").then(() => {
+    const interval = this.abLoop;
+    void this.seekWithRetry(target, "ab-loop").then((landed) => {
       this.abJumpStartedAt = null;
+      if (landed && this.abLoop === interval) {
+        playerStore.setState((s) => ({ abLoopPass: s.abLoopPass + 1 }));
+      }
     });
     playerStore.setState({ position: target });
   }
@@ -778,7 +859,7 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
   }
 
   private publishAbLoop(): void {
-    playerStore.setState({ abLoopA: this.abLoop.a, abLoopB: this.abLoop.b });
+    playerStore.setState({ abLoopA: this.abLoop.a, abLoopB: this.abLoop.b, abLoopPass: 0 });
   }
 
   // ----- modo adormecer (sleepFade.ts tem a matemática e o porquê) ---------
@@ -840,7 +921,14 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
     this.play();
   }
 
+  private cancelPreload(): void {
+    this.resolver.clearPrefetched();
+    this.player.cancelPreload?.();
+  }
+
   stopAndClearSource(): void {
+    this.restoreBeforeTransition();
+    this.cancelPreload();
     this.transitionGen++;
     // Virar controlador esconde a feature na UI; pontos órfãos no store
     // voltariam a aparecer errados quando o áudio regressasse a este lado.
@@ -869,10 +957,10 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
    * separation_enabled: false }` lands exactly as it was given instead of
    * being rewritten to `original` and republished over the account state.
    */
-  setSeparationEnabled(on: boolean): void {
+  setSeparationEnabled(on: boolean, persist = true): void {
     if (playerStore.getState().separationEnabled === on) return;
     playerStore.setState({ separationEnabled: on });
-    this.deps.persistence.save({ separationEnabled: on });
+    if (persist) this.deps.persistence.save({ separationEnabled: on });
   }
 
   /**
@@ -887,17 +975,17 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
     }
   }
 
-  setVocalVolume(v: number): void {
+  setVocalVolume(v: number, persist = true): void {
     const vocalVolume = clamp(v, 0, 1);
     playerStore.setState({ vocalVolume });
-    this.deps.persistence.save({ vocalVolume });
+    if (persist) this.deps.persistence.save({ vocalVolume });
     this.pushStemGains();
   }
 
-  setInstrumentalVolume(v: number): void {
+  setInstrumentalVolume(v: number, persist = true): void {
     const instrumentalVolume = clamp(v, 0, 1);
     playerStore.setState({ instrumentalVolume });
-    this.deps.persistence.save({ instrumentalVolume });
+    if (persist) this.deps.persistence.save({ instrumentalVolume });
     this.pushStemGains();
   }
 
@@ -1214,6 +1302,7 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
       if (opts?.reassert) this.reassertCurrent();
       return;
     }
+    this.restoreBeforeTransition();
     this.lastHandledSongId = song?.id ?? null;
     // Trocar de música mata o loop A-B: os pontos são segundos DESTA faixa,
     // e herdá-los prenderia a seguinte num troço aleatório dela.
@@ -1442,7 +1531,7 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
       // began: a pause issued during the resolve round-trip must win, not
       // be overridden by music starting seconds after the user said stop.
       if (autoplay && this.intendedPlay) {
-        this.player.play();
+        this.playMainAudio();
       } else if (!this.intendedPlay) {
         // A paused load emits at most one status on iOS, and that one
         // reports isBuffering for a just-attached network item: nothing
@@ -1521,7 +1610,7 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
       void this.seekWithRetry(0, "loop-wrap").then((landed) => {
         // play() against a player parked at the end is a documented no-op;
         // when the rewind failed, leave it to the watchdog's 0-nudge.
-        if (landed && this.intendedPlay) this.player.play();
+        if (landed && this.intendedPlay) this.playMainAudio();
       });
       return;
     }
@@ -1551,9 +1640,12 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
         void this.seekWithRetry(target, "ab-loop");
         return;
       }
+      const interval = this.abLoop;
       this.intendedPlay = true;
       void this.seekWithRetry(target, "ab-loop").then((landed) => {
-        if (landed && this.intendedPlay) this.player.play();
+        if (!landed || !this.intendedPlay) return;
+        this.playMainAudio();
+        if (this.abLoop === interval) playerStore.setState((s) => ({ abLoopPass: s.abLoopPass + 1 }));
       });
       return;
     }
@@ -1574,7 +1666,7 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
         // A failed rewind leaves the player parked at the end, where play()
         // is a no-op: the stall watchdog's 0-nudge picks it up instead of
         // this call pretending it worked.
-        if (landed && this.intendedPlay) this.player.play();
+        if (landed && this.intendedPlay) this.playMainAudio();
       });
       return;
     }
@@ -1845,7 +1937,7 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
         const target = s.duration > 0 && s.currentTime >= s.duration - 1 ? 0 : s.currentTime;
         tracePlayback("watchdog.stall-nudge", { to: target });
         void this.seekWithRetry(target, "stall-nudge").then(() => {
-          if (this.intendedPlay) this.player.play();
+          if (this.intendedPlay) this.playMainAudio();
         });
       }
     } else {
@@ -1910,7 +2002,7 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
     }
     if (index === st.queueIndex) return;
     const upcoming = st.queue[st.queueOrder[index]!];
-    if (!upcoming || upcoming.audio_url) return; // jam songs never prefetch
+    if (!upcoming || upcoming.audio_url || isDjClip(upcoming)) return; // jam songs never prefetch
     const key = toSongKey(upcoming.id);
     if (this.recovery.hasFailed(key)) return;
     const mode = playerStore.getState().playbackMode;
@@ -1996,6 +2088,17 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
   }
 
   private syncQueue(context = playerStore.getState().queueContext): void {
+    // Preserve the staged item on a normal advance, including wrap-around.
+    const old = playerStore.getState();
+    const next = old.queueOrder[old.queueIndex + 1] ??
+      (old.loopMode === "all" ? old.queueOrder[0] : undefined);
+    const target = next === undefined ? undefined : old.queue[next];
+    const current = ops.currentSongOf(this.q);
+    const following = this.q.queueOrder[this.q.queueIndex + 1] ??
+      (old.loopMode === "all" ? this.q.queueOrder[0] : undefined);
+    if (target && target !== current && (following === undefined || target !== this.q.queue[following])) {
+      this.cancelPreload();
+    }
     playerStore.setState({
       queue: this.q.queue,
       queueContext: this.q.queue.length ? context : null,

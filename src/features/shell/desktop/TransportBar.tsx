@@ -29,6 +29,7 @@
  */
 import React, { useRef, useState } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { useMomentCopy } from "@/features/moments/copy";
 import { useRouter } from "expo-router";
 import { djRoute, songArtistRoute, songHighlightRoute } from "@/lib/routes";
 import { useLikedIds, useToggleLike } from "@/api/queries/likedSongs";
@@ -239,6 +240,7 @@ export const DesktopTransportBar = ({
   const { tokens, scheme } = useTheme();
   const t = useT();
   const router = useRouter();
+  const moments = useMomentCopy();
   useShellSlotsVersion();
   const { width: windowWidth } = useWindowDimensions();
   // A barra mede-se a si própria; até ao primeiro onLayout vale a janela
@@ -593,6 +595,11 @@ export const DesktopTransportBar = ({
             onPress={fromMenu(onTogglePanel)}
           />
         ) : null}
+        <MoreMenuRow
+          icon="audio-waveform"
+          label={moments.title}
+          onPress={fromMenu(() => router.push("/moments"))}
+        />
         <MoreMenuRow
           icon="radio"
           label={t("native.dj.open")}

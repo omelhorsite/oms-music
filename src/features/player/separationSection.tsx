@@ -63,7 +63,7 @@ const MODE_LABEL: Record<PlaybackMode, string> = {
 };
 
 /** The backend run: queued / separating with a live clock, or its failure. */
-const JobStatus = ({ status }: { status: SeparationStatus }) => {
+export const JobStatus = ({ status }: { status: SeparationStatus }) => {
   const t = useT();
   const { tokens } = useTheme();
   const elapsed = formatDuration(status.elapsedSeconds ?? 0);

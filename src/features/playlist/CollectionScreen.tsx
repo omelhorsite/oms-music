@@ -15,6 +15,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { KindTint } from "@/theme/tokens";
 import { FlatList, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { useLikedIds, useToggleLike } from "@/api/queries/likedSongs";
+import { playlistOrder, songsByIds } from "@/api/queries/playlistOrder";
+import { accountKey } from "@/lib/accountScope";
+import { isOfflineNow } from "@/contracts/offlineFallback";
+import { isCasting } from "@/cast/store";
+import { djStore } from "@/features/dj/station";
+import { jamStore } from "@/jam/store";
+import { fastShuffle } from "./fastShuffle";
 import { getTransport } from "@/contracts/transport";
 import type { QueueContext } from "@/domain/playback";
 import { recordRecentCollection, type RecentCollection } from "@/lib/recentCollections";
@@ -65,6 +72,8 @@ import {
   useOfflineCollectionsVersion,
 } from "./offlineCollections";
 import { beginCollectionPlay, playlistSelection, sameCollection } from "./completePlaylist";
+
+const localPlaylist = () => !isCasting() && !jamStore.getState().jam && !djStore.getState().active;
 
 const ACTION_BAR_APPROX_HEIGHT = 82;
 /**
@@ -119,6 +128,8 @@ export interface CollectionScreenProps {
   highlightTitle?: string | null;
   hasMore?: boolean;
   expectedDownloadCount?: number;
+  /** The owner can hydrate the queue from the library by song id. */
+  shufflePlaylistId?: number;
   /** Resolve the last page independently of the visible window. */
   loadAllSongs?: (isCurrent: () => boolean) => Promise<Song[]>;
   isLoadingMore?: boolean;
@@ -167,6 +178,7 @@ export const CollectionScreen = ({
   hasMore = false,
   expectedDownloadCount,
   loadAllSongs,
+  shufflePlaylistId,
   isLoadingMore = false,
   onLoadMore,
   recentEntry,
@@ -284,7 +296,7 @@ export const CollectionScreen = ({
     setFailed(false);
     const before = getPlaybackView();
     const transport = getTransport();
-    const immediate = !!loadAllSongs && !before.passive && !shuffle && !before.shuffle &&
+    const immediate = !!loadAllSongs && localPlaylist() && !before.passive && !shuffle && !before.shuffle &&
       !showOnlyDownloaded && !!transport.extendQueue;
     setPreparing(!!loadAllSongs && !immediate);
 
@@ -300,7 +312,7 @@ export const CollectionScreen = ({
       // the queue. A new play, edit, device or account ends this request.
       const current = () => {
         const view = getPlaybackView();
-        return isLatest() && !view.passive && view.queueOrder === order;
+        return isLatest() && localPlaylist() && !view.passive && view.queueOrder === order;
       };
       const finish = async (): Promise<void> => {
         try {
@@ -319,12 +331,52 @@ export const CollectionScreen = ({
       return;
     }
 
-    // Shuffle must draw from the full list. Cast and remote controllers
-    // receive a single complete replacement, as does the downloads filter.
-    const current = () => mounted.current && isLatest() &&
+    const account = accountKey("shuffle");
+    const current = () => mounted.current && isLatest() && account === accountKey("shuffle") &&
+      before.queueOrder === getPlaybackView().queueOrder && before.queueIndex === getPlaybackView().queueIndex &&
       before.queue === getPlaybackView().queue && before.passive === getPlaybackView().passive &&
       showOnlyDownloaded === (offlineApi?.getShowOnlyDownloaded() ?? false);
     try {
+      // Cast, Jams, remote controllers and filtered downloads need one
+      // complete replacement. An old API also takes the paged path below.
+      if (shuffle && loadAllSongs && shufflePlaylistId && account && transport.extendShuffle &&
+        !before.passive && !showOnlyDownloaded && localPlaylist() && !isOfflineNow()) {
+        let expected: number[] | undefined;
+        const valid = () => localPlaylist() && (expected
+          ? isLatest() && account === accountKey("shuffle") && !getPlaybackView().passive &&
+            getPlaybackView().queueOrder === expected
+          : current());
+        const order = await playlistOrder(shufflePlaylistId).catch(() => null);
+        if (!valid()) return;
+        const groups = fastShuffle(order, visibleSongs, songsByIds, valid);
+        const head = await groups?.next().catch(() => null);
+        if (!valid()) return;
+        if (head && groups) {
+          if (recentEntry) recordRecentCollection(recentEntry);
+          getTransport().setQueue(head, undefined, { shuffle: true, context: queueContext });
+          const started = getPlaybackView();
+          if (started.queue !== head || !started.shuffle || started.passive) return;
+          expected = started.queueOrder;
+          setPreparing(false);
+          const finish = async () => {
+            try {
+              while (valid() && groups.more()) {
+                const complete = await groups.next();
+                if (!expected || !valid() || !complete) return;
+                if (!getTransport().extendShuffle?.(expected, complete)) return;
+                expected = getPlaybackView().queueOrder;
+              }
+            } catch {
+              if (valid() && mounted.current) {
+                retryTail.current = () => void finish();
+                setFailed(true);
+              }
+            }
+          };
+          await finish();
+          return;
+        }
+      }
       const first = selected ?? (!shuffle ? visibleSongs[0] : undefined);
       if (loadAllSongs && first) transport.warm?.(first);
       const all = loadAllSongs ? await loadAllSongs(current) : visibleSongs;
@@ -347,7 +399,7 @@ export const CollectionScreen = ({
     } finally {
       if (mounted.current && id === request.current) setPreparing(false);
     }
-  }, [canResume, visibleSongs, loadAllSongs, offlineApi, showOnlyDownloaded, recentEntry, queueContext]);
+  }, [canResume, visibleSongs, loadAllSongs, shufflePlaylistId, offlineApi, showOnlyDownloaded, recentEntry, queueContext]);
 
   const handlePlay = useCallback(() => void playCollection(false), [playCollection]);
   const handleShuffle = useCallback(() => void playCollection(true), [playCollection]);

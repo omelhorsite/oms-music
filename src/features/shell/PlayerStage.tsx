@@ -8,6 +8,7 @@ import React from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PlayerMore } from "@/features/player/controls";
+import { MomentEditor } from "@/features/moments/Editor";
 import NowPlayingBody from "@/features/player";
 import KaraokeBody from "@/features/player/karaoke";
 import type { PlayerMode } from "@/features/player/mode";
@@ -41,6 +42,8 @@ export const PlayerStage = ({ mode, song }: { mode: PlayerMode; song: Song | nul
   <>
     {mode === "lyrics" ? (
       <LyricsBody />
+    ) : mode === "moments" && song ? (
+      <MomentEditor key={song.id} song={song} />
     ) : mode === "queue" ? (
       <QueueBody />
     ) : mode === "more" ? (

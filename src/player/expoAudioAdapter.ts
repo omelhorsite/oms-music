@@ -22,7 +22,8 @@
  * the engine logic stays runnable under bun with a FakeAudioPlayer.
  */
 import { Platform } from "react-native";
-import { createAudioPlayer } from "expo-audio";
+import { createPreloadSlot, mayPreload, onPreloadRevoked } from "./nativePreload";
+import { clearPreloadedSource, createAudioPlayer, preload } from "expo-audio";
 import type { AudioPlayer, AudioStatus } from "expo-audio";
 import { getStemMixer } from "@/contracts/stemMixer";
 import type { EqBands, StemGains } from "@/domain/playback";
@@ -208,6 +209,13 @@ export const createExpoAudioAdapter = (
     getStemMixer().setEq(bands, eqEnabled);
   };
 
+  const stage = createPreloadSlot(
+    uri => preload({ uri }),
+    uri => clearPreloadedSource({ uri }),
+  );
+  const cancelPreload = () => { void stage(null); };
+  const unsubscribe = onPreloadRevoked(cancelPreload);
+
   const releaseStems = (): void => {
     if (!stemsOn) return;
     stemsOn = false;
@@ -284,11 +292,16 @@ export const createExpoAudioAdapter = (
       mixerPlaying = false;
       getStemMixer().pause();
     },
+    preload(uri) {
+      if (Platform.OS === "ios" && mayPreload()) void stage(uri);
+    },
+    cancelPreload,
     replace(uri: string | null): void {
       // A different file means different stems: never let a blend outlive it.
       releaseStems();
       sourceUri = uri;
       player.replace(uri === null ? null : { uri });
+      cancelPreload();
     },
     seekTo(seconds: number, opts?: { precise?: boolean }): Promise<void> {
       // Both stems restart together on every transport event (web parity):
@@ -353,6 +366,8 @@ export const createExpoAudioAdapter = (
     },
     remove(): void {
       releaseStems();
+      unsubscribe();
+      cancelPreload();
       trackSub?.remove();
       player.remove();
     },

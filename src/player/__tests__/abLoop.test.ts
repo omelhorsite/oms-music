@@ -78,6 +78,32 @@ const urlFor = (ctx: ReturnType<typeof setup>, song: Song): void => {
 };
 
 describe("abLoop no motor", () => {
+  it("arma um intervalo ao carregar, só conta regressos a A e não aceita limites inválidos", async () => {
+    const ctx = setup();
+    const song = makeSong(1);
+    urlFor(ctx, song);
+    expect(ctx.engine.setAbLoopRange(10, 15)).toBe(false);
+    ctx.engine.setQueue([song]);
+    expect(ctx.engine.setAbLoopRange(10, 15)).toBe(true);
+    ctx.engine.seek(10);
+    await flush();
+    ctx.player.emitLoaded(200);
+    await flush();
+    expect(ctx.player.currentTime).toBe(10);
+    for (const [a, b] of [[-1, 20], [1, Infinity], [NaN, 20], [0, 201], [14.9, 15]]) {
+      expect(ctx.engine.setAbLoopRange(a, b)).toBe(false);
+    }
+    expect(playerStore.getState().abLoopA).toBe(10);
+    expect(playerStore.getState().abLoopPass).toBe(0);
+    ctx.player.currentTime = 14.9;
+    ctx.player.tick(0.25);
+    await flush();
+    expect(playerStore.getState().abLoopPass).toBe(1);
+    ctx.engine.clearAbLoop();
+    expect(playerStore.getState().abLoopPass).toBe(0);
+    ctx.engine.dispose();
+  });
+
   it("captura A/B do relógio do player e volta a A ao chegar a B", async () => {
     const ctx = setup();
     const s1 = makeSong(1);
@@ -145,6 +171,7 @@ describe("abLoop no motor", () => {
     ctx.player.emitEnded();
     await flush();
     expect(playerStore.getState().queueIndex).toBe(0); // não avançou
+    expect(playerStore.getState().abLoopPass).toBe(1);
     expect(ctx.player.seekLog).toContain(10);
     expect(ctx.player.playing).toBe(true);
     ctx.engine.dispose();

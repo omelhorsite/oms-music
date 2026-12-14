@@ -1119,6 +1119,7 @@
       "karaokeNoSyncedLyrics": "Esta música ainda não tem letra sincronizada. Gera-a na vista de letras.",
       "separationCancel": "Parar a separação",
       "separationCancelFailed": "Não deu para parar a separação",
+      "queueAdded": "{title} · A seguir ({count})",
       "queueNow": "Agora",
       "queueHistory": "Já ouvidas",
       "queueHistoryShow": "Mostrar as já ouvidas",

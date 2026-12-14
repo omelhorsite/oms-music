@@ -29,6 +29,9 @@ import {
   View,
 } from "react-native";
 import { useRouter, type Href } from "expo-router";
+import { useMomentCopy } from "@/features/moments/copy";
+import { useCanMark } from "@/features/moments/playback";
+import { togglePlayerMode, usePlayerModeStore } from "./mode";
 import { LikeButton } from "./LikeButton";
 import { useLikedIds, useToggleLike } from "@/api/queries/likedSongs";
 import { getTransport } from "@/contracts/transport";
@@ -99,6 +102,9 @@ const ScrubBar = () => {
   const abLoopB = usePlayerStore((s) => s.abLoopB);
   const [dragSeconds, setDragSeconds] = useState<number | null>(null);
 
+  const copy = useMomentCopy();
+  const canMark = useCanMark() && duration > 0;
+  const editing = usePlayerModeStore((s) => s.mode === "moments");
   if (djClip) return null;
 
   const shownSeconds = dragSeconds ?? position;
@@ -119,9 +125,10 @@ const ScrubBar = () => {
           o dedo define a posicao em qualquer ponto da barra; nada de botao
           a arrastar. A direita mostra o RESTANTE com sinal, nao o total. */}
       {/* A forma de onda da música por cima da barra (a camada que reage). */}
-      <View style={{ marginBottom: -10 }}>
+      <Pressable accessible={false} disabled={!canMark} onPress={() => togglePlayerMode("moments")}
+        style={{ marginBottom: -10 }}>
         <Waveform songId={songId} fraction={fraction} height={22} />
-      </View>
+      </Pressable>
       <View>
         <Slider
           value={fraction}
@@ -159,6 +166,14 @@ const ScrubBar = () => {
       </View>
       <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 2 }}>
         <Text style={timeStyle}>{formatDuration(shownSeconds)}</Text>
+        {canMark ? (
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: editing }}
+            hitSlop={8} onPress={() => togglePlayerMode("moments")}>
+            <Text style={[timeStyle, { fontWeight: "700", color: tokens.foreground }]}>
+              {editing ? copy.close : copy.title}
+            </Text>
+          </Pressable>
+        ) : null}
         <Text style={timeStyle}>
           {duration > 0 ? `-${formatDuration(Math.max(0, duration - shownSeconds))}` : "0:00"}
         </Text>
