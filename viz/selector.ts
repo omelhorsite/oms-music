@@ -14,6 +14,7 @@
  */
 import type { SceneFamily, SceneName, SceneSelection, VizSong } from "./protocol";
 import type { SceneMeta } from "./lib/scene";
+import { isCinema, shots, type Mood } from "./direction";
 import type { Decoded } from "./signal";
 
 const CHAOS = /hardstyle|hyperpop|digicore|breakcore|glitch|metal|punk|hardcore|dubstep|drum ?(and|&|n) ?bass|dnb|gabber|phonk|nightcore|hardtek|frenchcore|jumpstyle|rawstyle|speedcore|noise/;
@@ -51,6 +52,9 @@ export interface PickContext {
   songTags?: string;
   /** Intensidade da secção que vai começar, 0..1. */
   intensity?: number;
+  mood?: Mood;
+  opening?: boolean;
+  manual?: boolean;
 }
 
 interface Stored { at: number; seen: [SceneName, number][]; recent: SceneName[] }
@@ -113,15 +117,25 @@ export class ScenePicker {
   pool(ctx: PickContext): SceneMeta[] {
     const ban = new Set(ctx.banned);
     const fits = (m: SceneMeta) => !ban.has(m.id) && m.cost <= ctx.tier;
-    let pool = this.metas.filter((m) => fits(m) && (ctx.selection === "random" || m.families.includes(ctx.family)));
+    if (ctx.selection === "cinema") {
+      const cinema = this.metas.filter((m) => fits(m) && isCinema(m.id));
+      if (ctx.mood && !ctx.manual) {
+        const quiet = ctx.mood === "coast" || ctx.mood === "club";
+        const matches = cinema.filter((m) => m.families.includes("calm") === quiet);
+        if (matches.length) return matches;
+      }
+      if (cinema.length) return cinema;
+    }
+    const anchor = ctx.mood && shots[ctx.mood][0];
+    let pool = this.metas.filter((m) => fits(m) && (ctx.selection === "random" || m.families.includes(ctx.family) || m.id === anchor));
     if (pool.length < 2) pool = this.metas.filter(fits);
-    if (pool.length < 2) pool = this.metas.filter((m) => !ban.has(m.id));
+    if (!pool.length) pool = this.metas.filter((m) => !ban.has(m.id));
     if (pool.length === 0) pool = this.metas;
     return pool;
   }
 
   private key(ctx: PickContext) {
-    return `${ctx.selection}|${ctx.family}|${ctx.tier}|${ctx.favorites.join()}|${ctx.banned.join()}`;
+    return `${ctx.selection}|${ctx.family}|${ctx.tier}|${ctx.mood}|${ctx.manual}|${ctx.opening}|${ctx.songTags}|${ctx.intensity}|${ctx.favorites.join()}|${ctx.banned.join()}`;
   }
 
   private choose(ctx: PickContext): SceneName {
@@ -129,7 +143,7 @@ export class ScenePicker {
     const fav = new Set(ctx.favorites);
     const allowed = (m: SceneMeta) => (this.seen.get(m.id) ?? 0) < (fav.has(m.id) ? 2 : 1);
     const keep = Math.min(RECENT, Math.floor(pool.length / 2));
-    const recent = new Set(this.recent.slice(-keep));
+    const recent = new Set(keep ? this.recent.slice(-keep) : []);
     let cands = pool.filter((m) => allowed(m) && !recent.has(m.id));
     if (cands.length === 0) {
       // virar o baralho: o que é deste conjunto volta a poder sair
@@ -137,9 +151,11 @@ export class ScenePicker {
       cands = pool.filter((m) => !recent.has(m.id));
       if (cands.length === 0) cands = pool;
     }
+    const sequence: readonly string[] = ctx.mood && ctx.selection !== "random" ? shots[ctx.mood] : [];
+    if (ctx.opening && cands.some((m) => m.id === sequence[0])) return sequence[0];
     const tags = ctx.songTags ?? "";
     const weights = cands.map((m) => {
-      let w = 1;
+      let w = m.id === sequence[0] ? 12 : sequence.includes(m.id) ? 5 : 1;
       if (tags && m.tags.some((t) => t.length > 2 && tags.includes(t))) w *= 2;
       if (ctx.intensity !== undefined) w *= 0.5 + (1 - Math.min(1, Math.abs(m.intensity / 5 - ctx.intensity) * 1.6));
       return Math.max(0.05, w);

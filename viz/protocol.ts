@@ -25,7 +25,7 @@ export interface VizSceneInfo {
   cost: number;
 }
 
-export type SceneSelection = "random" | "style";
+export type SceneSelection = "random" | "style" | "cinema";
 
 export interface VizSong {
   id: string;
