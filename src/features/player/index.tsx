@@ -64,6 +64,8 @@ import { hasOptimisticPlay, togglePlaybackOptimistic, useShownPlaying } from "./
 import { usePlayerSurfaceLive } from "./sheet/liveSurface";
 import { closePlayerSheet } from "./sheet/sheetStore";
 import { Waveform } from "@/features/viz/Waveform";
+import { PlaybackGlyph } from "@/ui/PlaybackGlyph";
+import { ScrubPreview } from "./ScrubPreview";
 import { Slider } from "./Slider";
 import { PlayerModeBar } from "./controls";
 
@@ -100,6 +102,7 @@ const ScrubBar = () => {
   // REMOTA e estes segundos pertencem ao player local silenciado.
   const abLoopA = usePlayerStore((s) => s.abLoopA);
   const abLoopB = usePlayerStore((s) => s.abLoopB);
+  const [trackWidth, setTrackWidth] = useState(0);
   const [dragSeconds, setDragSeconds] = useState<number | null>(null);
 
   const copy = useMomentCopy();
@@ -129,7 +132,7 @@ const ScrubBar = () => {
         style={{ marginBottom: -10 }}>
         <Waveform songId={songId} fraction={fraction} height={22} />
       </Pressable>
-      <View>
+      <View onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}>
         <Slider
           value={fraction}
           accessibilityStep={duration > 0 ? 10 / duration : 0}
@@ -139,11 +142,15 @@ const ScrubBar = () => {
           height={7}
           thumbSize={0}
           onSlide={(value) => setDragSeconds(value * duration)}
+          onCancel={() => setDragSeconds(null)}
           onCommit={(value) => {
             setDragSeconds(null);
             getTransport().seek(value * duration);
           }}
         />
+        {dragSeconds !== null && trackWidth > 0 ? (
+          <ScrubPreview fraction={fraction} seconds={dragSeconds} width={trackWidth} />
+        ) : null}
         {/* Traços verticais de A e B por cima da capsula (o Slider tem 32 de
             altura com a faixa de 7 centrada; 16 centrado = top 8). Decorativos
             e transparentes ao toque - o dedo continua a mandar na barra. */}
@@ -470,17 +477,20 @@ export const PlayerChrome = () => {
             <ActivityIndicator color={tokens.foreground} />
           </Pressable>
         ) : (
-          <GhostIconButton
-            icon={playing ? "pause" : "play"}
-            size={40}
-            filled
-            style={{ width: 64, height: 64 }}
+          <Pressable
+            accessibilityRole="button"
+            style={({ pressed }) => ({
+              width: 64, height: 64, alignItems: "center", justifyContent: "center",
+              opacity: pressed ? 0.7 : 1,
+            })}
             accessibilityLabel={playing ? t(`${NP}.pause`) : t(`${NP}.play`)}
             onPress={() => {
               haptics.tap();
               togglePlaybackOptimistic();
             }}
-          />
+          >
+            <PlaybackGlyph playing={playing} color={tokens.foreground} size={40} />
+          </Pressable>
         )}
         <GhostIconButton
           icon="skip-forward"

@@ -45,6 +45,8 @@ export interface SongMenuContext {
     | (string & {});
   /** Extra items injected by the surface, rendered in the surfaceExtras slot. */
   surfaceExtras?: SongMenuItem[];
+  /** Queue rows distinguish repeated occurrences even when the song id matches. */
+  isCurrentOccurrence?: boolean;
   /** Row play handler; when absent the item toggles the current song. */
   onPlay?: () => void;
 }

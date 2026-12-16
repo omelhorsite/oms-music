@@ -142,6 +142,7 @@ export function useRehearsal(lines: LrcLine[], focused: boolean) {
     if (interval) setRun({ ...interval, first: Math.min(first, index), last: Math.max(first, index) });
   };
   return {
+    running: enabled && run !== null,
     selecting,
     pick,
     selected: (index: number) => enabled && (run ? index >= run.first && index <= run.last : index === first),

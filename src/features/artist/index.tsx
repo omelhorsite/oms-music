@@ -323,6 +323,7 @@ export default function ArtistScreen() {
         }
         onToggleOffline={handleToggleOffline}
         isOffline={artistIsOffline}
+        offlineSongs={allSongs}
         offlineStatus={artistIsOffline ? <CollectionDownloadProgress songs={allSongs} /> : null}
         isPlayingThisCollection={isPlayingThisArtist}
         secondarySlot={

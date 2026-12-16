@@ -15,6 +15,8 @@
  */
 import React, { useEffect, useState } from "react";
 import { Animated, Platform, StyleSheet, View } from "react-native";
+import { Link, useIsFocused } from "expo-router";
+import { useBeatPulse } from "@/features/viz/beatPulse";
 import { useArtworkTint } from "@/theme/useArtworkTint";
 import { VizFrame } from "@/features/viz/VizFrame";
 import { usePlayerSurfaceLive } from "./sheet/liveSurface";
@@ -25,7 +27,7 @@ import { ArtworkImage, artworkSourceUri, gradientBackground } from "@/ui";
 import { useReducedMotion } from "@/ui/motion";
 
 /** A capa em pausa: um pouco mais pequena, como quem respira fundo. */
-const PAUSED_SCALE = 0.82;
+const PAUSED_SCALE = 0.91;
 
 /** rgb do veu por tema; as paragens de alpha sao as mesmas nos dois. */
 const washRgb = (scheme: "light" | "dark"): string =>
@@ -126,6 +128,9 @@ export const ImmersiveBackdrop = ({
  */
 export const ImmersiveArtwork = ({ song, size, playing = true }: { song: Song; size: number; playing?: boolean }) => {
   const reduceMotion = useReducedMotion();
+  const focused = useIsFocused();
+  const live = usePlayerSurfaceLive();
+  const beat = useBeatPulse(focused && live && playing);
   const [scale] = useState(() => new Animated.Value(playing ? 1 : PAUSED_SCALE));
   useEffect(() => {
     const to = playing ? 1 : PAUSED_SCALE;
@@ -133,15 +138,20 @@ export const ImmersiveArtwork = ({ song, size, playing = true }: { song: Song; s
       scale.setValue(to);
       return;
     }
-    Animated.spring(scale, { toValue: to, damping: 16, stiffness: 180, mass: 0.8, useNativeDriver: Platform.OS !== "web" }).start();
+    const anim = Animated.spring(scale, {
+      toValue: to, damping: 17, stiffness: 185, mass: 0.8, useNativeDriver: Platform.OS !== "web",
+      isInteraction: false,
+    });
+    anim.start();
+    return () => anim.stop();
   }, [playing, reduceMotion, scale]);
-  return (
+  const cover = (
     <Animated.View
       style={{
         width: size,
         height: size,
         borderRadius: 12,
-        transform: [{ scale }],
+        transform: [{ scale }, { scale: beat.interpolate({ inputRange: [0, 1], outputRange: [1, 1.008] }) }],
         // A sombra e o que separa a capa do fundo, ja que ambos saem da mesma
         // imagem; sem ela a capa parecia colada ao desfoque.
         shadowColor: "#000",
@@ -160,4 +170,5 @@ export const ImmersiveArtwork = ({ song, size, playing = true }: { song: Song; s
       />
     </Animated.View>
   );
+  return Platform.OS === "ios" && !reduceMotion ? <Link.AppleZoomTarget>{cover}</Link.AppleZoomTarget> : cover;
 };

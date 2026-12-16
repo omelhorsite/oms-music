@@ -59,6 +59,7 @@ const engineTransport = (e: PlayerEngineImpl): TransportActions => ({
   playNext: (song) => e.playNext(song),
   removeFromQueue: (visibleIndex) => e.removeFromQueue(visibleIndex),
   reorderQueue: (fromVisible, toVisible) => e.reorderQueue(fromVisible, toVisible),
+  undoQueueEdit: (expected, before) => !djStore.getState().active && e.undoQueueEdit(expected, before),
   setQueue: (songs, startIndex, opts) => {
     const current = playerStore.getState();
     if (localSession() && songs.length && current.queue !== songs &&

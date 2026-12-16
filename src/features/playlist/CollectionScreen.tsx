@@ -272,7 +272,11 @@ export const CollectionScreen = ({
     (!showOnlyDownloaded || queue.every((s) => getDownloadStatusReader().getStatus(s.id) === "done"));
   const isPlayingThisCollection = playing && canResume;
   const [preparing, setPreparing] = useState(false);
-  const [preparingDownload, setPreparingDownload] = useState(false);
+  const [preparingKey, setPreparingKey] = useState<string>();
+  const preparingDownload = !!preparingKey && preparingKey === collectionKey;
+  if (preparingKey && !preparingDownload) setPreparingKey(undefined);
+  const downloadRequest = useRef(0);
+  useEffect(() => { downloadRequest.current++; }, [collectionKey]);
   const [failed, setFailed] = useState(false);
   const mounted = useRef(true);
   const request = useRef(0);
@@ -409,23 +413,30 @@ export const CollectionScreen = ({
   }, [playCollection]);
 
   const handleToggleOffline = useCallback(async () => {
-    if (!offlineApi || !collectionKey || preparingDownload) return;
+    if (!offlineApi || !collectionKey) return;
+    const generation = ++downloadRequest.current;
+    const latest = () => mounted.current && generation === downloadRequest.current;
+    if (preparingDownload) {
+      // A second tap cancels pagination before there is a pin to remove.
+      setPreparingKey(undefined);
+      return;
+    }
     setFailed(false);
     try {
       // Removing uses the persisted membership, even in airplane mode.
-      const current = () => mounted.current && offlineApi.isOfflineCollection(collectionKey) === isOffline;
+      const current = () => latest() && offlineApi.isOfflineCollection(collectionKey) === isOffline;
       let list = songs;
       if (!isOffline && loadAllSongs) {
-        setPreparingDownload(true);
+        setPreparingKey(collectionKey);
         list = await loadAllSongs(current);
         if (!current()) return;
       }
-      setPreparingDownload(false);
+      setPreparingKey(undefined);
       await offlineApi.toggleOfflineCollection(collectionKey, list);
     } catch {
-      if (mounted.current) setFailed(true);
+      if (latest()) setFailed(true);
     } finally {
-      if (mounted.current) setPreparingDownload(false);
+      if (latest()) setPreparingKey(undefined);
     }
   }, [offlineApi, collectionKey, preparingDownload, songs, isOffline, loadAllSongs]);
 
@@ -572,6 +583,9 @@ export const CollectionScreen = ({
         addLabel={addLabel}
         onToggleOffline={offlineApi && collectionKey && (isOffline || songs.length > 0) ? handleToggleOffline : undefined}
         isOffline={isOffline}
+        offlineSongs={songs}
+        offlinePreparing={preparingDownload}
+        offlineExpectedCount={expectedDownloadCount}
         isPlayingThisCollection={isPlayingThisCollection}
         playLoading={playLoading || preparing}
         menuItems={menuItems}
@@ -596,11 +610,11 @@ export const CollectionScreen = ({
             {errorText ?? t("native.common.unknownError")} · {t("native.common.retry")}
           </Text>
         </Pressable>
-      ) : preparingDownload || (isOffline && hasMore) ? (
+      ) : preparingDownload ? (
         <Text style={{ marginHorizontal: 20, marginBottom: 10, color: tokens.mutedForeground }}>
           {t("components.music.ActionBar.offlinePreparing")}
         </Text>
-      ) : isOffline && collectionKey ? (
+      ) : isOffline && collectionKey && !hasMore ? (
         <CollectionDownloadProgress
           songs={songs}
           expectedCount={expectedDownloadCount}

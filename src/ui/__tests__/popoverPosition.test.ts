@@ -5,7 +5,7 @@
  * smaller than the popover itself.
  */
 import { describe, expect, test } from "bun:test";
-import { popoverPlacement, POPOVER_MARGIN } from "../popoverPosition";
+import { menuFrame, popoverPlacement, POPOVER_MARGIN } from "../popoverPosition";
 
 const WINDOW = { width: 1440, height: 900 };
 const SIZE = { width: 300, height: 400 };
@@ -50,5 +50,20 @@ describe("popoverPlacement", () => {
       vertical: "above",
     });
     expect(placed).toEqual({ left: 100, top: POPOVER_MARGIN });
+  });
+});
+
+describe("menuFrame", () => {
+  const safe = { left: 0, top: 59, right: 0, bottom: 34 };
+  test("opens inward at the touch and clears the home indicator", () => {
+    const frame = menuFrame({ x: 380, y: 840 }, { width: 390, height: 844 }, safe, SIZE);
+    expect(frame).toEqual({ width: 300, height: 400, left: 80, top: 402, originX: 150, originY: 200 });
+  });
+  test("centres a keyboard menu and fits landscape and small phone screens", () => {
+    const frame = menuFrame(null, { width: 280, height: 320 }, safe, SIZE);
+    expect(frame).toEqual({ width: 264, height: 211, left: 8, top: 67, originX: 0, originY: 0 });
+    const wide = menuFrame({ x: 6, y: 4 }, { width: 800, height: 360 }, { ...safe, left: 52 }, SIZE);
+    expect(wide.left).toBe(60);
+    expect(wide.top).toBe(67);
   });
 });

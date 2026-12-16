@@ -14,3 +14,9 @@ export const waitPhraseKey = (ms: number): "waitSlow" | "waitSlower" | "waitStuc
   if (ms >= 2_000) return "waitSlow";
   return null;
 };
+
+/** Bound the visual pull without moving the button's hit area. */
+export function magneticOffset(position: number, extent: number): number {
+  if (!Number.isFinite(position) || !Number.isFinite(extent) || extent <= 0) return 0;
+  return Math.max(-3, Math.min(3, (position / extent - 0.5) * 6));
+}

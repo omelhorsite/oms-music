@@ -3,13 +3,81 @@
  * (tile squares, circular artist discs, song rows, hero header).
  */
 import React, { useEffect, useState } from "react";
-import { Animated, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
+import { Animated, StyleSheet, useWindowDimensions, View, type StyleProp, type ViewStyle } from "react-native";
+import { useReducedMotion } from "../motion";
 import { heroArtSizeMobile } from "../breakpoints";
 import { useDesktopShell } from "../shellLayout";
 import { SONG_ROW_HEIGHT } from "../SongRow";
 import { TILE_WIDTH } from "../Tile";
 import { useTheme } from "@/theme/provider";
 import { RADIUS } from "@/theme/tokens";
+
+// A list with dozens of blocks needs one clock, not a loop per block.
+const pulse = new Animated.Value(0.55);
+let users = 0;
+let pulseLoop: Animated.CompositeAnimation | undefined;
+const acquirePulse = () => {
+  if (++users === 1) {
+    const step = (toValue: number) => Animated.timing(pulse, {
+      toValue, duration: 700, useNativeDriver: true, isInteraction: false,
+    });
+    pulseLoop = Animated.loop(Animated.sequence([step(1), step(0.55)]));
+    pulseLoop.start();
+  }
+  return () => {
+    if (--users === 0) {
+      pulseLoop?.stop();
+      pulseLoop = undefined;
+    }
+  };
+};
+
+/** Keep the outgoing placeholders in place as a short, inert overlay.
+ * Actual results lay out immediately and keep their identity throughout. */
+export const SkeletonHandoff = ({ loading, skeleton, children }: {
+  loading: boolean;
+  skeleton: React.ReactNode;
+  children: React.ReactNode;
+}) => {
+  const reduce = useReducedMotion();
+  const { tokens } = useTheme();
+  const [shown, setShown] = useState(loading);
+  const [opacity] = useState(() => new Animated.Value(1));
+  if (loading && !shown) setShown(true);
+
+  useEffect(() => {
+    if (loading || !shown) return;
+    const exit = Animated.timing(opacity, {
+      toValue: 0, duration: reduce ? 0 : 155, useNativeDriver: true, isInteraction: false,
+    });
+    exit.start(({ finished }) => { if (finished) setShown(false); });
+    return () => {
+      exit.stop();
+      opacity.setValue(1);
+    };
+  }, [loading, shown, opacity, reduce]);
+
+  return (
+    <View>
+      {!loading && children}
+      {shown && (loading || !reduce) ? (
+        <Animated.View
+          key="skeleton"
+          style={loading ? undefined : [
+            StyleSheet.absoluteFill,
+            { opacity, backgroundColor: tokens.background, overflow: "hidden" },
+          ]}
+          pointerEvents={loading ? "auto" : "none"}
+          accessibilityElementsHidden={!loading}
+          importantForAccessibility={loading ? "auto" : "no-hide-descendants"}
+          aria-hidden={!loading}
+        >
+          {skeleton}
+        </Animated.View>
+      ) : null}
+    </View>
+  );
+};
 
 export interface SkeletonProps {
   width?: number | `${number}%`;
@@ -27,18 +95,8 @@ export const Skeleton = ({
   style,
 }: SkeletonProps) => {
   const { tokens } = useTheme();
-  const [pulse] = useState(() => new Animated.Value(0.5));
-
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 700, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0.5, duration: 700, useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulse]);
+  const reduce = useReducedMotion();
+  useEffect(() => reduce ? undefined : acquirePulse(), [reduce]);
 
   const resolvedHeight = circle && typeof width === "number" ? width : height;
 
@@ -50,7 +108,7 @@ export const Skeleton = ({
           height: resolvedHeight,
           borderRadius: circle && typeof width === "number" ? width / 2 : borderRadius,
           backgroundColor: tokens.muted,
-          opacity: pulse,
+          opacity: reduce ? 0.7 : pulse,
         },
         style,
       ]}

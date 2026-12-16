@@ -21,6 +21,7 @@ export const Slider = ({
   value,
   onSlide,
   onCommit,
+  onCancel,
   height = 4,
   fillColor,
   trackColor,
@@ -64,6 +65,7 @@ export const Slider = ({
           onCommit(next);
         },
         onPointerCancel: () => {
+          if (dragging.current) onCancel?.();
           dragging.current = false;
           setDragValue(null);
         },

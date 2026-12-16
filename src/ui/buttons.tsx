@@ -3,8 +3,11 @@
  * button used by the ActionBar, tiles and sheets.
  */
 import React from "react";
-import { ActivityIndicator, Pressable, type StyleProp, type ViewStyle } from "react-native";
+import { ActivityIndicator, Animated, Platform, Pressable, type StyleProp, type ViewStyle } from "react-native";
 import { Icon, type IconName } from "./icons";
+import { PlaybackGlyph } from "./PlaybackGlyph";
+import { useReducedMotion } from "./motion";
+import { magneticOffset } from "./motionMath";
 import { heavyShadow } from "./uiTheme";
 import { useTheme } from "@/theme/provider";
 import { ACCENT } from "@/theme/tokens";
@@ -29,8 +32,19 @@ export const PlayFab = ({
   style,
 }: PlayFabProps) => {
   const { scheme } = useTheme();
+  const reduce = useReducedMotion();
+  const [offset] = React.useState(() => new Animated.ValueXY());
+  const magnetic = Platform.OS === "web" && !reduce ? {
+    onPointerMove: (e: { pointerType: string; clientX: number; clientY: number; currentTarget: HTMLElement }) => {
+      if (e.pointerType !== "mouse") return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      offset.setValue({ x: magneticOffset(e.clientX - rect.left, rect.width), y: magneticOffset(e.clientY - rect.top, rect.height) });
+    },
+    onPointerLeave: () => Animated.spring(offset, { toValue: { x: 0, y: 0 }, stiffness: 280, damping: 22, useNativeDriver: false }).start(),
+  } : {};
   return (
     <Pressable
+      {...(magnetic as object)}
       onPress={onPress}
       // NOT disabled while loading (owner report 2026-08-16, points 1-2:
       // "the play button does not respond in that interval"). The spinner
@@ -50,22 +64,19 @@ export const PlayFab = ({
           backgroundColor: ACCENT[scheme].fill,
           alignItems: "center",
           justifyContent: "center",
-          transform: [{ scale: pressed ? 0.96 : 1 }],
+          transform: [{ scale: pressed && !reduce ? 0.96 : 1 }],
         },
         heavyShadow,
         style,
       ]}
     >
-      {loading ? (
-        <ActivityIndicator color={ACCENT[scheme].on} />
-      ) : (
-        <Icon
-          name={playing ? "pause" : "play"}
-          size={size * 0.42}
-          color={ACCENT[scheme].on}
-          filled
-        />
-      )}
+      <Animated.View pointerEvents="none" style={reduce ? undefined : { transform: offset.getTranslateTransform() }}>
+        {loading ? (
+          <ActivityIndicator color={ACCENT[scheme].on} />
+        ) : (
+          <PlaybackGlyph playing={playing} size={size * 0.42} color={ACCENT[scheme].on} />
+        )}
+      </Animated.View>
     </Pressable>
   );
 };

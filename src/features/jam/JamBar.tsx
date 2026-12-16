@@ -9,7 +9,7 @@
  * interceptor, jam/interceptor.ts).
  */
 import React from "react";
-import { Text, View } from "react-native";
+import { Animated, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useT } from "@/i18n";
 import { jamLeave, jamToggleLocalPause, jamVoteSkip } from "@/jam/channel";
@@ -22,10 +22,26 @@ import {
 import { artistNamesLine, formatSnapshotDuration } from "@/social/display";
 import type { OverlaySlot } from "@/features/shell/slots";
 import { useTheme } from "@/theme/provider";
+import { useTween } from "@/ui/motion";
 import { RADIUS } from "@/theme/tokens";
 import { ArtworkImage, GhostIconButton, Icon, backgroundVeil, heavyShadow } from "@/ui";
 
 const BAR = "components.music.JamBar";
+
+// The count is authoritative on the Jam channel. Repeated acknowledgements
+// of the same vote keep the key and do not replay the animation.
+export function VoteCount({ count, needed }: { count: number; needed: number }) {
+  const { tokens } = useTheme();
+  const wave = useTween(1, { from: 0, duration: 380 });
+  return (
+    <Animated.Text accessibilityLiveRegion="polite" style={{
+      color: tokens.primary, fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"],
+      transform: [{ scale: wave.interpolate({ inputRange: [0, 0.35, 1], outputRange: [0.92, 1.24, 1] }) }],
+    }}>
+      {count}/{needed}
+    </Animated.Text>
+  );
+}
 
 export const JamBar = () => {
   const t = useT();
@@ -129,17 +145,9 @@ export const JamBar = () => {
             style={{ width: 30, height: 44 }}
           />
           {skipVotes ? (
-            <Text
-              style={{
-                position: "absolute",
-                bottom: 2,
-                color: tokens.mutedForeground,
-                fontSize: 9,
-                fontVariant: ["tabular-nums"],
-              }}
-            >
-              {skipVotes.count}/{skipVotes.needed}
-            </Text>
+            <View pointerEvents="none" style={{ position: "absolute", bottom: -5 }}>
+              <VoteCount key={skipVotes.count} {...skipVotes} />
+            </View>
           ) : null}
         </View>
       ) : null}

@@ -31,6 +31,7 @@ import { useContainerWidth, useDesktopShell } from "./shellLayout";
 import { Icon } from "./icons";
 import { ArtworkDrag } from "./ArtworkDrag";
 import { RowDragView, useRowDragDriver, type RowDragDriver } from "./rowDrag";
+import { RowEditMotion, type RowMotion } from "./RowEditMotion";
 import { SwipeRow } from "./SwipeRow";
 import {
   DEFAULT_SONG_COLUMNS,
@@ -64,6 +65,7 @@ export interface SongTableProps {
    * providing this is invisible.
    */
   onToggleLike?: (song: Song, liked: boolean) => void;
+  rowMotion?: RowMotion;
   extraActionsFor?: (song: Song, index: number) => SongMenuItem[] | undefined;
   /** Enables drag handles; refuse by omitting (partially loaded lists). */
   onReorder?: (fromVisible: number, toVisible: number) => void;
@@ -200,6 +202,7 @@ export const SongTable = ({
   onToggleLike,
   extraActionsFor,
   onReorder,
+  rowMotion,
   showGrips = true,
   compact = false,
   header,
@@ -407,6 +410,7 @@ export const SongTable = ({
             highlighted={!!highlightTitle && highlightTitle === item.title}
             surface={surface}
             extraActionsFor={extraActionsFor}
+            rowMotion={rowMotion}
             compact={compact}
             onPlay={onPlay}
             onToggleLike={onToggleLike}
@@ -432,6 +436,7 @@ export const SongTable = ({
       highlightTitle,
       surface,
       extraActionsFor,
+      rowMotion,
       onPlay,
       onToggleLike,
       reorderEnabled,
@@ -554,6 +559,7 @@ interface TableRowProps {
   isPlaying: boolean;
   highlighted: boolean;
   surface?: string;
+  rowMotion?: RowMotion;
   extraActionsFor?: (song: Song, index: number) => SongMenuItem[] | undefined;
   compact: boolean;
   onPlay: (song: Song, index: number) => void;
@@ -576,6 +582,7 @@ interface TableRowProps {
 const TableRow = memo(function TableRow({
   song,
   index,
+  rowMotion,
   extraActionsFor,
   onPlay,
   onToggleLike,
@@ -631,6 +638,13 @@ const TableRow = memo(function TableRow({
       }
     />
   );
+  if (rest.surface === "queue") {
+    return (
+      <RowEditMotion motion={rowMotion} index={index} height={songRowHeight(rest.compact)}>
+        {row}
+      </RowEditMotion>
+    );
+  }
   return removeAction ? <SwipeRow action={removeAction}>{row}</SwipeRow> : row;
 });
 

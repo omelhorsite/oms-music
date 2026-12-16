@@ -26,6 +26,8 @@ export type IconName =
   | "cloud-check"
   | "more-horizontal"
   | "grip-vertical"
+  | "arrow-up-to-line"
+  | "arrow-down-to-line"
   | "list-start"
   | "list-plus"
   | "list-music"
@@ -87,6 +89,8 @@ const ICON_BODIES: Record<IconName, string> = {
     '<circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/>',
   "list-start":
     '<path d="M16 12H3"/><path d="M16 18H3"/><path d="M10 6H3"/><path d="M21 18V8a2 2 0 0 0-2-2h-5"/><path d="m16 8-2-2 2-2"/>',
+  "arrow-up-to-line": '<path d="M5 4h14M12 21V8m-5 5 5-5 5 5"/>',
+  "arrow-down-to-line": '<path d="M5 20h14M12 3v13m-5-5 5 5 5-5"/>',
   "list-plus":
     '<path d="M11 12H3"/><path d="M16 6H3"/><path d="M16 18H3"/><path d="M18 9v6"/><path d="M21 12h-6"/>',
   "list-music":

@@ -24,6 +24,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
   Animated,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -31,9 +32,12 @@ import {
   type LayoutChangeEvent,
 } from "react-native";
 import { useIsFocused } from "expo-router";
+import { lineProgress, lyricSeekPosition } from "./lineProgress";
+import { usePlayerSurfaceLive } from "@/features/player/sheet/liveSurface";
+import { usePlayerStore } from "@/player/store";
 import { useRehearsal } from "./rehearsal";
 import { BRAND } from "@/theme/tokens";
-import { useTween } from "@/ui/motion";
+import { useReducedMotion, useTween } from "@/ui/motion";
 import {
   nudgeLyricsOffset,
   refineLyrics,
@@ -51,7 +55,7 @@ import { useT } from "@/i18n";
 import { activeLineIndex, parseLrc } from "@/lyrics/lrc";
 import { useLyricClock } from "@/lyrics/useLyricClock";
 import { awaitJob, generateLyricsSync, type SyncOutcome, syncOutcome } from "@/lyrics/syncJob";
-import { LINE_LEAD_S, wordsForLines, wordsSung } from "@/lyrics/words";
+import { LINE_LEAD_S, wordsForLines } from "@/lyrics/words";
 import {
   TRANSLATION_TARGET_OPTIONS,
   buildSyncedTranslationMap,
@@ -140,46 +144,45 @@ const SyncedLineText = ({
 /** O passo do acerto do dono, em milissegundos. */
 const OFFSET_STEP_MS = 250;
 
-/**
- * A linha activa palavra a palavra (2026-11-04): as palavras já cantadas
- * acendem, as que faltam ficam meio apagadas. Só ESTA linha re-renderiza, e
- * só quando mais uma palavra começa (umas poucas vezes por segundo).
- */
+/** Só a linha ativa muda. Duas fatias de texto mantêm a quebra e a altura da linha. */
 const ActiveWords = ({
   words,
   position,
   playing,
+  focused,
+  color,
 }: {
   words: LyricsWordLine["w"];
   position: () => number;
   playing: boolean;
+  focused: boolean;
+  color: string;
 }) => {
-  const [sung, setSung] = useState(() => wordsSung(words, position()));
+  const reduce = useReducedMotion();
+  const { text, visibleAt } = useMemo(() => lineProgress(words, reduce), [words, reduce]);
+  const [cut, setCut] = useState(() => visibleAt(position()));
   useEffect(() => {
+    if (!focused) return;
     let last = -1;
-    const apply = (): void => {
-      const next = wordsSung(words, position());
+    const apply = () => {
+      const next = visibleAt(position());
       if (next !== last) {
         last = next;
-        setSung(next);
+        setCut(next);
       }
     };
     apply();
-    if (!playing) return;
-    let frame = requestAnimationFrame(function tick(): void {
+    if (!playing) return subscribePlaybackView(apply);
+    let frame = requestAnimationFrame(function tick() {
       apply();
       frame = requestAnimationFrame(tick);
     });
     return () => cancelAnimationFrame(frame);
-  }, [words, position, playing]);
+  }, [visibleAt, position, playing, focused]);
   return (
     <>
-      {words.map((word, k) => (
-        <Text key={k} style={{ opacity: k < sung ? 1 : 0.45 }}>
-          {k > 0 ? " " : ""}
-          {word[2]}
-        </Text>
-      ))}
+      {text.slice(0, cut)}
+      <Text style={{ color: withAlpha(color, 0.53) }}>{text.slice(cut)}</Text>
     </>
   );
 };
@@ -187,7 +190,8 @@ const ActiveWords = ({
 export default function LyricsBody() {
   const t = useT();
   const { tokens } = useTheme();
-  const focused = useIsFocused();
+  const routeFocused = useIsFocused();
+  const focused = usePlayerSurfaceLive() && routeFocused;
   const songId = usePlaybackView((v) => v.song?.id ?? null);
   const songLanguage = usePlaybackView((v) => v.song?.language ?? null);
   const lyricsQuery = useLyrics(songId);
@@ -198,6 +202,8 @@ export default function LyricsBody() {
   const hasContent = !!(synced || plain);
   const lines = useMemo(() => (synced ? parseLrc(synced) : []), [synced]);
   const rehearsal = useRehearsal(lines, focused);
+  const looping = usePlayerStore((s) => s.abLoopA !== null);
+  const exactSeek = rehearsal.running || looping;
   const serverWords = lyricsQuery.data?.words ?? null;
   const lineWords = useMemo(() => wordsForLines(lines, serverWords), [lines, serverWords]);
   const canAdjust = lyricsQuery.data?.can_adjust === true;
@@ -362,10 +368,12 @@ export default function LyricsBody() {
   const playing = usePlaybackView((v) => v.playing);
   const [activeIndex, setActiveIndex] = useState(-1);
   const activeIndexRef = useRef(-1);
+  const leadIn = useRef<{ index: number; until: number } | null>(null);
 
   // Song change (new parsed lines) resets the active line, exactly like the
   // web: no stale line survives into the next track.
   useEffect(() => {
+    leadIn.current = null;
     activeIndexRef.current = -1;
     setActiveIndex(-1);
   }, [lines]);
@@ -457,6 +465,8 @@ export default function LyricsBody() {
   // within the grace window.
   useEffect(() => {
     if (activeIndex < 0 || rehearsal.selecting) return;
+    if (leadIn.current && activeIndex < leadIn.current.index && Date.now() < leadIn.current.until) return;
+    leadIn.current = null;
     if (Date.now() < userScrollUntilRef.current) {
       checkActiveVisible();
       return;
@@ -465,11 +475,15 @@ export default function LyricsBody() {
   }, [activeIndex, scrollToLine, checkActiveVisible, rehearsal.selecting]);
 
   const onLinePress = useCallback(
-    (line: LrcLine) => {
-      getTransport().seek(line.time);
+    (line: LrcLine, exact = false) => {
+      const target = lyricSeekPosition(line.time, exact || exactSeek || !line.text);
+      const index = lines.indexOf(line);
+      leadIn.current = target < line.time ? { index, until: Date.now() + 2400 } : null;
+      if (index >= 0) scrollToLine(index, true);
+      getTransport().seek(target);
       resumeFollow();
     },
-    [resumeFollow],
+    [resumeFollow, exactSeek, lines, scrollToLine],
   );
 
   // ----- states -------------------------------------------------------------
@@ -674,8 +688,15 @@ export default function LyricsBody() {
                     };
                   }}
                   onPress={() => rehearsal.selecting ? rehearsal.pick(i) : onLinePress(line)}
+                  onLongPress={rehearsal.selecting ? undefined : () => onLinePress(line, true)}
                   accessibilityState={{ selected }}
                   accessibilityRole="button"
+                  accessibilityHint={!exactSeek && !rehearsal.selecting && line.text ? t(`${K}.seekHint`) : undefined}
+                  accessibilityActions={rehearsal.selecting ? undefined : [{ name: "exact", label: t(`${K}.seekExact`) }]}
+                  onAccessibilityAction={e => { if (!rehearsal.selecting && e.nativeEvent.actionName === "exact") onLinePress(line, true); }}
+                  {...(Platform.OS === "web" && !rehearsal.selecting ? { onKeyDown: (e: React.KeyboardEvent) => {
+                    if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); e.stopPropagation(); onLinePress(line, true); }
+                  } } : {})}
                   accessibilityLabel={rehearsal.selecting ? primary : t(`${K}.seekTo`, { line: primary || "" })}
                   style={{ paddingVertical: 5, borderRadius: 8, backgroundColor: selected ? BRAND : undefined }}
                 >
@@ -683,8 +704,10 @@ export default function LyricsBody() {
                     {active && !translated && lineWords[i] ? (
                       <ActiveWords
                         words={lineWords[i] as LyricsWordLine["w"]}
+                        color={selected ? "#ffffff" : tokens.foreground}
                         position={estimatedPosition}
                         playing={playing}
+                        focused={focused}
                       />
                     ) : (
                       primary || PLACEHOLDER_DOT

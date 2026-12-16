@@ -420,6 +420,14 @@ export class PlayerEngineImpl implements PlayerEngine, PlayerEngineExtras {
     return true;
   }
 
+  undoQueueEdit(expected: QueueState, before: QueueState): boolean {
+    const next = ops.undoQueueEdit(this.q, expected, before);
+    if (next === this.q) return false;
+    this.q = next;
+    this.syncQueue();
+    return true;
+  }
+
   applyJourney(expected: readonly number[], proposed: readonly number[]): boolean {
     const next = ops.journeyQueue(this.q, expected, proposed);
     if (next === this.q) return false;

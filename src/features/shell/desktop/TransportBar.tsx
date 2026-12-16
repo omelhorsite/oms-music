@@ -63,6 +63,7 @@ import { DesktopSignal } from "./DesktopSignal";
 import { DjButton } from "./DjButton";
 import { Waveform } from "@/features/viz/Waveform";
 import { PlayerSettingsPopover } from "@/features/player/settingsSheet";
+import { ScrubPreview } from "@/features/player/ScrubPreview";
 import { Slider } from "@/features/player/Slider";
 import type { RightPanelTenant } from "./rightPanelModel";
 import {
@@ -95,6 +96,7 @@ const TransportScrub = () => {
   const position = usePlaybackView((v) => v.position);
   const duration = usePlaybackView((v) => v.duration);
   const songId = usePlaybackView((v) => (v.song ? String(v.song.id) : null));
+  const [trackWidth, setTrackWidth] = useState(0);
   const [dragSeconds, setDragSeconds] = useState<number | null>(null);
 
   const shownSeconds = dragSeconds ?? position;
@@ -110,7 +112,8 @@ const TransportScrub = () => {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12, height: 28 }}>
       <Text style={[timeStyle, { textAlign: "right" }]}>{formatDuration(shownSeconds)}</Text>
-      <View style={{ flex: 1, height: 28 }}>
+      <View style={{ flex: 1, height: 28 }} onLayout={e => setTrackWidth(e.nativeEvent.layout.width)}>
+        {dragSeconds != null && trackWidth > 0 && <ScrubPreview width={trackWidth} fraction={fraction} seconds={dragSeconds} />}
         <View style={{ position: "absolute", left: 0, right: 0, top: 2 }}>
           <Waveform songId={songId} fraction={fraction} height={16} bars={110} />
         </View>
@@ -123,6 +126,7 @@ const TransportScrub = () => {
             disabled={duration <= 0}
             height={3}
             thumbSize={11}
+            onCancel={() => setDragSeconds(null)}
             onSlide={(value) => setDragSeconds(value * duration)}
             onCommit={(value) => {
               setDragSeconds(null);

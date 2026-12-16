@@ -28,7 +28,7 @@ import { openAddToPlaylist } from "@/features/playlists/addToPlaylist";
  *  Rows pass their own onPlay; player surfaces omit it so the item toggles
  *  the current song (web useSongActions parity). */
 const usePlayPauseSlot: SongMenuSlotHook = (ctx) => {
-  const isCurrent = usePlaybackView((v) => v.song != null && v.song.id === ctx.song.id);
+  const isCurrent = usePlaybackView((v) => ctx.isCurrentOccurrence ?? (v.song != null && v.song.id === ctx.song.id));
   const playing = usePlaybackView((v) => v.playing);
   const showPause = isCurrent && playing;
   return [

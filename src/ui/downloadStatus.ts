@@ -147,3 +147,37 @@ export const summarizeDownloads = (
   }
   return out;
 };
+
+/** Refresh these counts on status transitions only. A byte-count update
+ * then reads just the active transfers, even on a 5,000-track playlist. */
+export const collectionDownloadSnapshot = (
+  ids: readonly (number | string)[],
+  expectedCount = 0,
+  read: Pick<DownloadStatusReader, "getStatus"> = reader,
+) => {
+  const active: (number | string)[] = [];
+  let done = 0;
+  let errors = 0;
+  for (const id of ids) {
+    const status = read.getStatus(id);
+    if (status === "done") done++;
+    if (status === "downloading") active.push(id);
+    if (status === "error") errors++;
+  }
+  return { total: Math.max(ids.length, expectedCount), done, active, errors };
+};
+
+/** One unit per track. Only a committed file counts as a complete unit,
+ * even when the last progress notification already said 100%. */
+export const collectionDownloadFraction = (
+  { done, total, active }: ReturnType<typeof collectionDownloadSnapshot>,
+  read: Pick<DownloadStatusReader, "getProgress"> = reader,
+): number => {
+  if (!total) return 1;
+  let received = done;
+  for (const id of active) {
+    const fraction = read.getProgress(id);
+    if (Number.isFinite(fraction)) received += Math.min(0.99, Math.max(0, fraction));
+  }
+  return received / total;
+};

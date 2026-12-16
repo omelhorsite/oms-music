@@ -31,6 +31,7 @@ export const Slider = ({
   value,
   onSlide,
   onCommit,
+  onCancel,
   height = 4,
   fillColor,
   trackColor,
@@ -50,10 +51,10 @@ export const Slider = ({
   // The responder is created ONCE: rebuilding it mid-gesture (inline
   // callbacks change identity on every render) would renegotiate the touch,
   // so the live callbacks and the gesture geometry are read from refs.
-  const handlersRef = useRef({ onSlide, onCommit, disabled });
+  const handlersRef = useRef({ onSlide, onCommit, onCancel, disabled });
   useEffect(() => {
-    handlersRef.current = { onSlide, onCommit, disabled };
-  }, [onSlide, onCommit, disabled]);
+    handlersRef.current = { onSlide, onCommit, onCancel, disabled };
+  }, [onSlide, onCommit, onCancel, disabled]);
 
   // Gesture callbacks run on touch events, never during render, and every
   // value they read lives in a ref, so the compiler keeps this stable for
@@ -82,13 +83,15 @@ export const Slider = ({
       setDragValue(next);
       handlersRef.current.onSlide?.(next);
     })
-    .onEnd(() => {
+    .onEnd((_, success) => {
+      if (!success) return;
       const next = dragRef.current;
       dragRef.current = null;
       setDragValue(null);
       if (next != null) handlersRef.current.onCommit(next);
     })
     .onFinalize(() => {
+      if (dragRef.current !== null) handlersRef.current.onCancel?.();
       dragRef.current = null;
       setDragValue(null);
     })
@@ -98,7 +101,8 @@ export const Slider = ({
   // so there is no reason to make the user drag for it.
   const tap = Gesture.Tap()
     .enabled(!disabled)
-    .onEnd((event) => {
+    .onEnd((event, success) => {
+      if (!success) return;
       const next = clamp01(event.x / Math.max(1, widthRef.current));
       handlersRef.current.onSlide?.(next);
       handlersRef.current.onCommit(next);

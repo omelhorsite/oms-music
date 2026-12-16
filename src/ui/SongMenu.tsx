@@ -1,8 +1,8 @@
 /**
  * Canonical song menu renderer (FR-74 render half). Renders the frozen
  * slot order from contracts/songMenu; registered slot hooks provide the
- * items, unregistered slots render nothing, so the menu is byte-identical
- * on every surface. Two renderer-owned pieces:
+ * items. Upcoming queue occurrences get a short first page for editing,
+ * without the two slots that would insert a second copy.
  *
  * - `surfaceExtras`: items injected by the surface through the context are
  *   rendered in their frozen position alongside any registered hook items.
@@ -22,8 +22,7 @@ import { SongCreditsDialog } from "./dialogs/SongCreditsDialog";
 import { Icon, iconForHint } from "./icons";
 import { Popover } from "./Popover";
 import type { PopoverAnchor } from "./popoverPosition";
-import { useDesktopShell } from "./shellLayout";
-import { BottomSheet } from "./sheets/BottomSheet";
+import { selectFollowing, useJamStore } from "@/jam/store";
 import {
   getSongMenuSlot,
   SONG_MENU_SLOT_ORDER,
@@ -41,13 +40,7 @@ export interface SongMenuProps {
   visible: boolean;
   onClose: () => void;
   context: SongMenuContext;
-  /**
-   * Pointer coordinates to anchor a POPOVER at (plano-uma-so-app 4.3,
-   * "Menus" row): at desktop widths a right-click or a hover-revealed `...`
-   * passes them and the menu opens as an anchored card; without an anchor
-   * (or on touch/mobile) the bottom sheet stays. The CONTENT is the same
-   * component tree either way, so the frozen slot order can never fork.
-   */
+  /** Tap, long-press or secondary click. Keyboard fallback is centred. */
   anchor?: PopoverAnchor | null;
 }
 
@@ -67,17 +60,19 @@ const MenuItemRow = ({
       onPress={() => onSelect(item)}
       disabled={item.disabled}
       accessibilityRole="menuitem"
+      accessibilityState={{ disabled: !!item.disabled }}
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
         gap: 14,
         paddingHorizontal: 20,
-        paddingVertical: 13,
+        paddingVertical: 12,
+        minHeight: 46,
         opacity: item.disabled ? 0.4 : pressed ? 0.6 : 1,
       })}
     >
       {icon ? <Icon name={icon} size={19} color={tint} /> : <View style={{ width: 19 }} />}
-      <Text style={{ color: tint, fontSize: 15 }} numberOfLines={1}>
+      <Text style={{ color: tint, fontSize: 15, flex: 1 }}>
         {t(item.labelKey, item.labelParams)}
       </Text>
     </Pressable>
@@ -164,7 +159,8 @@ const SlotItems = ({
 
 export const SongMenu = ({ visible, onClose, context, anchor }: SongMenuProps) => {
   const { tokens } = useTheme();
-  const desktopShell = useDesktopShell();
+  const following = useJamStore(selectFollowing);
+  const [more, setMore] = useState(false);
   const [stage, setStage] = useState<"menu" | "credits">("menu");
   const { song } = context;
   // Uma intervencao do DJ nao e uma musica da biblioteca: nao se gosta, nao
@@ -174,6 +170,7 @@ export const SongMenu = ({ visible, onClose, context, anchor }: SongMenuProps) =
 
   const closeAll = () => {
     setStage("menu");
+    setMore(false);
     onClose();
   };
 
@@ -182,11 +179,18 @@ export const SongMenu = ({ visible, onClose, context, anchor }: SongMenuProps) =
     item.onPress();
   };
 
-  if (djClip) return null;
+  if (djClip || !visible) return null;
 
-  // ONE content tree for both containers - the frozen slot order, the
-  // header, the credits hand-off are byte-identical whether the frame is a
-  // sheet (touch) or an anchored popover (desktop pointer).
+  const queueActions = context.surface === "queue" && context.surfaceExtras?.some(item => item.id === "moveQueueNext")
+    ? context.surfaceExtras : undefined;
+  const quick = queueActions && !more;
+  const hideInsert = !!queueActions || following || !!song.jam_song;
+  const toggleActions: SongMenuItem = {
+    id: "more",
+    labelKey: more ? "native.desktop.back" : "components.music.QueuePanel.moreOptions",
+    icon: more ? "chevron-left" : "more-horizontal",
+    onPress: () => setMore(value => !value),
+  };
   const content = (
     <>
       <View
@@ -196,6 +200,7 @@ export const SongMenu = ({ visible, onClose, context, anchor }: SongMenuProps) =
           gap: 12,
           paddingHorizontal: 20,
           paddingBottom: 10,
+          paddingTop: 6,
           borderBottomWidth: 1,
           borderBottomColor: tokens.border,
           marginBottom: 4,
@@ -218,29 +223,39 @@ export const SongMenu = ({ visible, onClose, context, anchor }: SongMenuProps) =
           </Text>
         </View>
       </View>
-      {SONG_MENU_SLOT_ORDER.map((id) => (
-        <SlotItems
-          key={id}
-          id={id}
-          ctx={context}
-          onSelect={handleSelect}
-          onOpenCredits={() => setStage("credits")}
-        />
-      ))}
+      {quick ? (
+        <>
+          {queueActions.map(item => <MenuItemRow key={item.id} item={item} onSelect={handleSelect} />)}
+          <View style={{ borderTopWidth: 1, borderTopColor: tokens.border }}>
+            <MenuItemRow item={toggleActions} onSelect={item => item.onPress()} />
+          </View>
+        </>
+      ) : (
+        <>
+          {queueActions && <MenuItemRow item={toggleActions} onSelect={item => item.onPress()} />}
+          {SONG_MENU_SLOT_ORDER.map(id => {
+            if (hideInsert && (id === "playNext" || id === "addToQueue")) return null;
+            if (id === "surfaceExtras" && queueActions) return null;
+            return (
+              <SlotItems
+                key={id}
+                id={id}
+                ctx={context}
+                onSelect={handleSelect}
+                onOpenCredits={() => setStage("credits")}
+              />
+            );
+          })}
+        </>
+      )}
     </>
   );
 
   return (
     <>
-      {desktopShell && anchor ? (
-        <Popover visible={visible && stage === "menu"} anchor={anchor} onClose={closeAll}>
-          {content}
-        </Popover>
-      ) : (
-        <BottomSheet visible={visible && stage === "menu"} onClose={closeAll}>
-          {content}
-        </BottomSheet>
-      )}
+      <Popover visible={stage === "menu"} anchor={anchor ?? null} onClose={closeAll} contextual>
+        {content}
+      </Popover>
       <SongCreditsDialog
         visible={visible && stage === "credits"}
         song={song}

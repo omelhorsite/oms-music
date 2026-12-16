@@ -16,3 +16,14 @@ export function rowDragOffset(index: number, from: number, travel: number, rowHe
   const t = raw < 0 ? 0 : raw > 1 ? 1 : raw;
   return below ? -rowHeight * t : rowHeight * (1 - t);
 }
+
+/** After the data has changed, how far from its new slot did this row start?
+ * -1 denotes a removal (to) or a restore (from). */
+export function rowEditOffset(index: number, from: number, to: number): number {
+  if (from < 0) return index > to ? -1 : 0;
+  if (to < 0) return index >= from ? 1 : 0;
+  if (index === to) return from - to;
+  if (index >= from && index < to) return 1;
+  if (index > to && index <= from) return -1;
+  return 0;
+}

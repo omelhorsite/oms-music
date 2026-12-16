@@ -10,6 +10,8 @@
  */
 import React, { useMemo, useState } from "react";
 import { Pressable, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import type { Song } from "@/domain/song";
+import { CollectionDownloadButton } from "./CollectionDownloadProgress";
 import { GhostIconButton, PlayFab } from "./buttons";
 import { Icon, iconForHint } from "./icons";
 import { Reveal } from "./motion";
@@ -39,6 +41,9 @@ export interface ActionBarProps {
   /** Offline keep-synced toggle (FR-87): Download / CloudCheck states. */
   onToggleOffline?: () => void;
   isOffline?: boolean;
+  offlineSongs?: readonly Song[];
+  offlinePreparing?: boolean;
+  offlineExpectedCount?: number;
   /** Rendered right after the download toggle (the "X de Y" while songs arrive). */
   offlineStatus?: React.ReactNode;
   isPlayingThisCollection?: boolean;
@@ -64,6 +69,9 @@ export const ActionBar = ({
   addLabel,
   onToggleOffline,
   isOffline = false,
+  offlineSongs,
+  offlinePreparing = false,
+  offlineExpectedCount,
   offlineStatus,
   isPlayingThisCollection = false,
   playLoading = false,
@@ -141,7 +149,17 @@ export const ActionBar = ({
             accessibilityLabel={t("components.music.ActionBar.shuffle")}
           />
         ) : null}
-        {onToggleOffline ? (
+        {onToggleOffline && offlineSongs && (offlinePreparing || isOffline) ? (
+          <CollectionDownloadButton
+            songs={offlineSongs}
+            expectedCount={offlineExpectedCount}
+            preparing={offlinePreparing}
+            onPress={() => {
+              haptics.select();
+              onToggleOffline();
+            }}
+          />
+        ) : onToggleOffline ? (
           <GhostIconButton
             icon={isOffline ? "cloud-check" : "download"}
             size={22}

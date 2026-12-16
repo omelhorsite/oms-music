@@ -10,6 +10,7 @@ export interface SliderProps {
   value: number;
   onSlide?: (value: number) => void;
   onCommit: (value: number) => void;
+  onCancel?: () => void;
   /** Track thickness; the touch target is padded to 32 regardless. */
   height?: number;
   fillColor?: string;
