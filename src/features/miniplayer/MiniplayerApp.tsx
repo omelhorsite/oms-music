@@ -22,6 +22,7 @@ import {
   toMiniplayerState,
   type MiniplayerState,
 } from "@/desktop/miniplayer";
+import { bindPlaybackSpace } from "@/features/shell/playbackKeys";
 import { getTauriGlobals } from "@/desktop/tauri";
 import { formatDuration } from "@/domain/format";
 import { useT } from "@/i18n";
@@ -206,6 +207,7 @@ export const MiniplayerApp = () => {
   const { tokens } = useTheme();
   const t = useT();
   const state = useMiniplayerState();
+  React.useEffect(() => bindPlaybackSpace(document, () => emitMiniplayerCommand({ kind: "toggle" })), []);
   const height = useWindowHeight();
   const layout = height <= BAR_MAX_HEIGHT ? "bar" : height <= RECT_MAX_HEIGHT ? "rect" : "square";
 

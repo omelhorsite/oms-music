@@ -21,6 +21,8 @@ import { useSessionStore } from "@/auth/session";
 import { isMiniplayerWindow } from "@/desktop/miniplayer";
 import { MiniplayerApp } from "@/features/miniplayer/MiniplayerApp";
 import { AndroidUpdateToast } from "@/features/android/updateToast";
+import { togglePlaybackOptimistic } from "@/features/player/optimisticPlay";
+import { bindPlaybackSpace } from "@/features/shell/playbackKeys";
 import { hideBootSplash } from "@/features/shell/bootSplash";
 import { SessionGate } from "@/features/shell/SessionGate";
 import { routeTitle } from "@/features/shell/routeTitles";
@@ -62,6 +64,10 @@ const RootNavigator = () => {
   const status = useSessionStore((s) => s.status);
   const { tokens, scheme, navigationTheme } = useTheme();
   const authed = status === "authed";
+  // One owner across the compact layout, desktop and full-screen player.
+  useEffect(() => {
+    if (authed && Platform.OS === "web") return bindPlaybackSpace(document, togglePlaybackOptimistic);
+  }, [authed]);
   return (
     <NavigationThemeProvider value={navigationTheme}>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />

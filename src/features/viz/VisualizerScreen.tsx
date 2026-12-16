@@ -8,6 +8,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View, type GestureResponderEvent } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ignoreKey, isEditing, ownsKeys } from "@/features/shell/playbackKeys";
 import { formatArtists, formatDuration } from "@/domain/format";
 import { togglePlaybackOptimistic, useShownPlaying } from "@/features/player/optimisticPlay";
 import { getTransport } from "@/contracts/transport";
@@ -249,18 +250,25 @@ export default function VisualizerScreen() {
   useEffect(() => {
     if (Platform.OS !== "web") return;
     const onKey = (e: KeyboardEvent) => {
+      if (ignoreKey(e) || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (isEditing(target) || ownsKeys(target)) return;
       if (e.key === "ArrowRight") go(1);
       else if (e.key === "ArrowLeft") go(-1);
       else if (e.key === "Escape") close();
-      else if (e.key === " ") {
-        e.preventDefault();
-        togglePlaybackOptimistic();
-      } else return;
-      poke();
+      else return;
+      e.preventDefault();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [go, close, poke]);
+    // A scene change must win over the desktop window's seek shortcut.
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [go, close]);
+
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const frame = requestAnimationFrame(poke);
+    return () => cancelAnimationFrame(frame);
+  }, [playing, poke]);
 
   const onTouchStart = (e: GestureResponderEvent) => {
     touchStart.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };

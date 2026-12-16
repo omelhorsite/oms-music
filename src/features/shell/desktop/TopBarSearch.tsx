@@ -177,7 +177,7 @@ export const TopBarSearch = () => {
       // FR-32: a song becomes a queue of exactly one and plays.
       case "song":
         playback.playSong(suggestion.song);
-        setOpen(false);
+        close();
         return;
       case "artist":
         close();
@@ -284,9 +284,7 @@ export const TopBarSearch = () => {
               preventDefault: () => event.preventDefault(),
             })
           }
-          // Without this, react-native-web blurs the field on EVERY Enter
-          // (its submit path), killing follow-up arrow navigation after
-          // playing a song from the dropdown.
+          // Only a committed result should give focus back to the player.
           blurOnSubmit={false}
           placeholder={t("components.music.Sidebar.searchMusic")}
           placeholderTextColor={tokens.mutedForeground}

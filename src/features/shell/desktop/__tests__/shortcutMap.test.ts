@@ -1,14 +1,5 @@
-/**
- * Locks the global shortcut map (plano-uma-so-app 4.4). The load-bearing
- * rules: bare arrows are NEVER transport (the plan's deliberate divergence
- * from the reference app), typing targets swallow everything except Cmd/Ctrl+K and
- * Cmd/Ctrl+/, Space stands down on real buttons (the browser clicks them),
- * and the Alt+Shift panel chords match on `code` so macOS Alt-symbols
- * cannot break them.
- */
 import { describe, expect, test } from "bun:test";
 import {
-  isEditableTagName,
   matchShortcut,
   VOLUME_STEP,
   type ShortcutStroke,
@@ -22,18 +13,20 @@ const stroke = (over: Partial<ShortcutStroke>): ShortcutStroke => ({
   altKey: false,
   shiftKey: false,
   onEditable: false,
-  onButton: false,
+  ownsArrows: false,
   ...over,
 });
 
 describe("matchShortcut", () => {
-  test("Space toggles playback on a plain target", () => {
-    expect(matchShortcut(stroke({ key: " ", code: "Space" }))).toBe("togglePlay");
+  test("Space has a single owner outside the desktop shell", () => {
+    expect(matchShortcut(stroke({ key: " ", code: "Space" }))).toBeNull();
   });
 
-  test("Space stands down on buttons and while typing", () => {
-    expect(matchShortcut(stroke({ key: " ", code: "Space", onButton: true }))).toBeNull();
-    expect(matchShortcut(stroke({ key: " ", code: "Space", onEditable: true }))).toBeNull();
+  test("help works on PT keyboards, except during text input", () => {
+    expect(matchShortcut(stroke({ key: "?", shiftKey: true }))).toBe("toggleShortcutsOverlay");
+    expect(matchShortcut(stroke({ key: "?", shiftKey: true, ctrlKey: true }))).toBe("toggleShortcutsOverlay");
+    expect(matchShortcut(stroke({ key: "?", onEditable: true }))).toBeNull();
+    expect(matchShortcut(stroke({ code: "KeyL", altKey: true, shiftKey: true, onEditable: true }))).toBeNull();
   });
 
   // Pedido do dono (2026-08-17): as setas nuas portam o /music antigo -
@@ -46,9 +39,9 @@ describe("matchShortcut", () => {
     expect(matchShortcut(stroke({ key: "ArrowDown" }))).toBe("volumeDown");
   });
 
-  test("bare arrows still yield to inputs, buttons and shifted strokes", () => {
+  test("bare arrows yield to inputs, directional controls and shifted strokes", () => {
     expect(matchShortcut(stroke({ key: "ArrowRight", onEditable: true }))).toBeNull();
-    expect(matchShortcut(stroke({ key: "ArrowRight", onButton: true }))).toBeNull();
+    expect(matchShortcut(stroke({ key: "ArrowRight", ownsArrows: true }))).toBeNull();
     expect(matchShortcut(stroke({ key: "ArrowUp", shiftKey: true }))).toBeNull();
   });
 
@@ -113,16 +106,6 @@ describe("matchShortcut", () => {
   test("volume step is a sane fraction of the 0..1 scale", () => {
     expect(VOLUME_STEP).toBeGreaterThan(0);
     expect(VOLUME_STEP).toBeLessThanOrEqual(0.25);
-  });
-});
-
-describe("isEditableTagName", () => {
-  test("inputs, textareas and selects are editable; divs and buttons are not", () => {
-    expect(isEditableTagName("INPUT")).toBe(true);
-    expect(isEditableTagName("TEXTAREA")).toBe(true);
-    expect(isEditableTagName("SELECT")).toBe(true);
-    expect(isEditableTagName("DIV")).toBe(false);
-    expect(isEditableTagName("BUTTON")).toBe(false);
   });
 });
 

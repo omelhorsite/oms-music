@@ -11,7 +11,7 @@
  * Web-only by construction: only DesktopShell.web.tsx imports this file.
  */
 import React from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useT } from "@/i18n";
 import { useTheme } from "@/theme/provider";
 import { GhostIconButton } from "@/ui";
@@ -28,12 +28,13 @@ interface ShortcutRow {
 }
 
 /** Platform-true glyphs: ⌘/⌥ read native on a Mac, Ctrl/Alt elsewhere. */
-const buildRows = (mac: boolean): ShortcutRow[] => {
+const buildRows = (mac: boolean, space: string): ShortcutRow[] => {
   const mod = mac ? "⌘" : "Ctrl";
   const alt = mac ? "⌥⇧" : "Alt+Shift+";
   const join = mac ? "" : "+";
   return [
-    { combo: "Space", labelKey: "native.desktop.shortcutPlayPause" },
+    { combo: space, labelKey: "native.desktop.shortcutPlayPause" },
+    { combo: "Tab · Enter", labelKey: "native.desktop.shortcutActivate" },
     { combo: "← / →", labelKey: "native.desktop.shortcutSeek" },
     { combo: "↑ / ↓", labelKey: "native.desktop.shortcutBareVolume" },
     { combo: `${mod}${join}← / ${mod}${join}→`, labelKey: "native.desktop.shortcutPrevNext" },
@@ -43,7 +44,7 @@ const buildRows = (mac: boolean): ShortcutRow[] => {
     { combo: `${alt}Q`, labelKey: "native.desktop.tenantQueue" },
     { combo: `${alt}R`, labelKey: "native.desktop.tenantNowPlaying" },
     { combo: `${alt}L`, labelKey: "native.desktop.shortcutSidebar" },
-    { combo: `${mod}${join}/`, labelKey: "native.desktop.shortcutOverlay" },
+    { combo: `?  ·  ${mod}${join}/`, labelKey: "native.desktop.shortcutOverlay" },
   ];
 };
 
@@ -54,7 +55,7 @@ export const ShortcutsOverlay = ({ visible, onClose }: ShortcutsOverlayProps) =>
   if (!visible) return null;
 
   const mac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform ?? "");
-  const rows = buildRows(mac);
+  const rows = buildRows(mac, t("native.desktop.spaceKey"));
 
   return (
     <Modal transparent statusBarTranslucent animationType="fade" onRequestClose={onClose}>
@@ -70,7 +71,8 @@ export const ShortcutsOverlay = ({ visible, onClose }: ShortcutsOverlayProps) =>
         <View
           style={[
             {
-              width: 420,
+              width: 460,
+              maxHeight: "90%",
               maxWidth: "90%",
               borderRadius: 16,
               backgroundColor: tokens.popover,
@@ -105,36 +107,38 @@ export const ShortcutsOverlay = ({ visible, onClose }: ShortcutsOverlayProps) =>
               onPress={onClose}
             />
           </View>
-          {rows.map((row) => (
-            <View
-              key={row.labelKey}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                paddingHorizontal: 20,
-                paddingVertical: 8,
-                gap: 16,
-              }}
-            >
-              <Text style={{ flex: 1, color: tokens.foreground, fontSize: 14 }}>
-                {t(row.labelKey)}
-              </Text>
-              <Text
+          <ScrollView>
+            {rows.map((row) => (
+              <View
+                key={row.labelKey}
                 style={{
-                  color: tokens.mutedForeground,
-                  fontSize: 13,
-                  fontVariant: ["tabular-nums"],
-                  backgroundColor: tokens.secondary,
-                  borderRadius: 6,
-                  paddingHorizontal: 8,
-                  paddingVertical: 3,
-                  overflow: "hidden",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  paddingHorizontal: 20,
+                  paddingVertical: 8,
+                  gap: 16,
                 }}
               >
-                {row.combo}
-              </Text>
-            </View>
-          ))}
+                <Text style={{ flex: 1, color: tokens.foreground, fontSize: 14 }}>
+                  {t(row.labelKey)}
+                </Text>
+                <Text
+                  style={{
+                    color: tokens.mutedForeground,
+                    fontSize: 13,
+                    fontVariant: ["tabular-nums"],
+                    backgroundColor: tokens.secondary,
+                    borderRadius: 6,
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    overflow: "hidden",
+                  }}
+                >
+                  {row.combo}
+                </Text>
+              </View>
+            ))}
+          </ScrollView>
         </View>
       </View>
     </Modal>

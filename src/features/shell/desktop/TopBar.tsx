@@ -23,7 +23,7 @@ import { GhostIconButton } from "@/ui";
 import { AccountMenu } from "./AccountMenu";
 import { TopBarSearch } from "./TopBarSearch";
 
-export const DesktopTopBar = () => {
+export const DesktopTopBar = ({ onOpenShortcuts }: { onOpenShortcuts: () => void }) => {
   const t = useT();
   const tauri = isTauriShell();
 
@@ -56,6 +56,14 @@ export const DesktopTopBar = () => {
       <View style={{ flex: 1, alignItems: "flex-start", paddingLeft: 12 }} pointerEvents="box-none">
         <TopBarSearch />
       </View>
+      <div title={`${t("native.desktop.shortcutsTitle")} (?)`}>
+        <GhostIconButton
+          icon="keyboard"
+          size={18}
+          accessibilityLabel={t("native.desktop.shortcutsTitle")}
+          onPress={onOpenShortcuts}
+        />
+      </div>
       <View style={{ width: 52, alignItems: "flex-end" }}>
         <AccountMenu />
       </View>
