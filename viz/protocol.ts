@@ -49,7 +49,7 @@ export interface VizSection {
 /**
  * Uma linha da letra: início e fim em s, e as palavras [início, fim, palavra]
  * quando há. `whole`: os tempos das palavras não são de confiança, a linha
- * acende inteira (sem palavras, o motor reparte-as pela linha).
+ * acende inteira, tal como uma tradução sem tempos por palavra.
  */
 export interface VizLyricLine {
   t: number;
@@ -81,7 +81,7 @@ export interface VizFx {
 }
 
 export type ToViz =
-  | { type: "state"; song: VizSong | null; playing: boolean; position: number; at: number }
+  | { type: "state"; song: VizSong | null; playing: boolean; position: number; rate?: number; at: number }
   | { type: "analysis"; songId: string; data: VizAnalysis | null }
   | { type: "palette"; colors: [string, string, string] }
   | { type: "lyrics"; songId: string; lines: VizLyricLine[] | null }
@@ -99,6 +99,7 @@ export type ToViz =
       banned?: SceneName[];
       /** Mudar de cena quando muda a música. */
       cycleOnTrack?: boolean;
+      videoBehind?: boolean;
       lyrics?: LyricsMode;
       /** O atraso da letra deste aparelho (ms, positivo atrasa). */
       lyricsDelayMs?: number;

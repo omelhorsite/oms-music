@@ -37,6 +37,7 @@ export const useVizLyrics = (songId: string | null): VizLyricLine[] | null => {
     const byLine = fromLrc(data.synced);
     if (data.words && data.words.length) {
       return data.words
+        .map((l) => ({ ...l, w: l.w.filter((w) => w[2].trim()) }))
         .filter((l) => l.w.length > 0)
         .map((l, i, all) => {
           const last = l.w[l.w.length - 1];

@@ -81,7 +81,10 @@ const tier = () => Math.min(deviceTier(), tierCap) as 1 | 2 | 3;
 document.body.style.cssText = "margin:0;background:#000;overflow:hidden;width:100vw;height:100vh";
 const stage = document.createElement("div");
 stage.style.cssText = "position:fixed;inset:0;transition:filter .3s";
-document.body.appendChild(stage);
+const backdrop = document.createElement("div");
+backdrop.style.cssText = "position:fixed;inset:0;overflow:hidden";
+document.body.appendChild(backdrop);
+backdrop.appendChild(stage);
 const glCanvas = document.createElement("canvas");
 const c2 = document.createElement("canvas");
 const dom = document.createElement("div");
@@ -155,6 +158,7 @@ const resize = () => {
   c2.width = Math.round(innerWidth * Math.min(devicePixelRatio || 1, 2) * px);
   c2.height = Math.round(innerHeight * Math.min(devicePixelRatio || 1, 2) * px);
   c2.style.imageRendering = fx.pixel ? "pixelated" : "auto";
+  overlays.resize();
   if (current) current.inst.resize?.(...layerSize(current.meta.layer));
   dirty = true;
 };
@@ -371,8 +375,9 @@ const handle = (msg: ToViz) => {
       const changed = msg.song?.id !== song?.id;
       song = msg.song;
       playing = msg.playing;
-      clock.read({ position: msg.position, playing: msg.playing, key: msg.song?.id ?? "" }, msg.at);
+      clock.read({ position: msg.position, playing: msg.playing, rate: msg.rate, key: msg.song?.id ?? "" }, msg.at);
       if (changed) {
+        overlays.clearAll();
         loadCover(song?.artworkUrl ?? null);
         syncEnv();
         groupScene = new Map();
@@ -380,7 +385,7 @@ const handle = (msg: ToViz) => {
         lastSwitchAt = msg.position;
         if (mode === "full" && cycleOnTrack && song && !locked) {
           step(1);
-          overlays.titleCard(song);
+          if (msg.position < 2 && !reduceMotion) overlays.titleCard(song);
         } else current?.inst.song?.();
       }
       dirty = true;
@@ -391,7 +396,8 @@ const handle = (msg: ToViz) => {
       if (analyses.size > 12) analyses.delete(analyses.keys().next().value!);
       break;
     case "lyrics":
-      overlays.setLyrics(msg.songId, msg.lines);
+      if (song?.id === msg.songId) overlays.setLyrics(msg.songId, msg.lines);
+      dirty = true;
       break;
     case "palette":
       colors = msg.colors;
@@ -401,6 +407,11 @@ const handle = (msg: ToViz) => {
     case "config": {
       const prevMode = mode;
       mode = msg.mode;
+      dirty = true;
+      // Only fade the scene into a video. Lyrics must remain fully opaque.
+      const mixing = mode === "full" && msg.videoBehind;
+      document.documentElement.style.background = document.body.style.background = mixing ? "transparent" : "#000";
+      stage.style.opacity = mixing ? ".55" : "1";
       if (msg.chaos !== undefined) chaos = msg.chaos;
       if (msg.fx) fx = { ...fx, ...msg.fx };
       if (msg.reduceMotion !== undefined) reduceMotion = msg.reduceMotion;
@@ -413,7 +424,12 @@ const handle = (msg: ToViz) => {
       if (msg.lyrics) lyricsMode = msg.lyrics;
       if (msg.lyricsDelayMs !== undefined) clock.delayMs = msg.lyricsDelayMs;
       syncEnv();
-      if (mode !== "full") overlays.clearAll();
+      if (mode !== "full") {
+        overlays.clearAll();
+        backdrop.style.filter = "";
+        env.lyric = "";
+        env.lyricWords = null;
+      }
       if (mode === "background") {
         if (scene !== BACKGROUND || prevMode !== mode) { resize(); void setScene(BACKGROUND); }
       } else if (msg.scene && msg.scene !== scene && byId.has(msg.scene)) {
@@ -462,11 +478,7 @@ const drawFrame = (dt: number, t: number, s: Signal) => {
   if (colors !== targetFor) { targetFor = colors; targetVecs = colors.map(hexToVec); }
   for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) cv[i][k] = lerp(cv[i][k], targetVecs[i][k], 0.04);
   if (!current) return;
-  const lt = lyricPosition();
-  const line = overlays.current(lt);
-  env.lyric = line?.text ?? "";
-  env.lyricWords = lineWordTimes(line);
-  env.lyricTime = lt;
+
   const [w, h] = layerSize(current.meta.layer);
   frameInfo.dt = dt;
   frameInfo.w = w;
@@ -520,18 +532,18 @@ const boundary = (sec: VizSection, pos: number) => {
       if (sec.group >= 0) groupScene.set(sec.group, scene);
     }
     flashUntil = performance.now() + (sec.type === "drop" ? 140 : 80);
-    overlays.bigMoment(pos, artOk ? cover : null, sec.intensity);
+    overlays.bigMoment(lyricPosition(), artOk ? cover : null, sec.intensity);
     if (chaos) { fx = { crt: Math.random() < 0.5, chroma: Math.random() < 0.5, pixel: Math.random() < 0.2, dither: Math.random() < 0.3 }; applyFx(); }
   } else {
     colors = [colors[1], colors[2], colors[0]];
     syncEnv();
-    overlays.minorMoment(artOk ? cover : null);
+    overlays.minorMoment(lyricPosition(), artOk ? cover : null);
   }
 };
 
 const lyricStyle = (): LyricStyle => {
   const l = metaOf(scene)?.lyrics ?? "ink";
-  return l === "own" ? "none" : l;
+  return l === "own" ? "neon" : l;
 };
 
 /** Uma cena cara a arrastar-se (menos de ~36 fps): o aparelho desce de nível e ela sai da rotação. */
@@ -547,12 +559,29 @@ const adapt = (avgMs: number) => {
   console.info(`viz: "${m.id}" a ${Math.round(avgMs)} ms por frame; nível do aparelho -> ${tierCap}`);
 };
 
+const drawLyrics = (d: Parameters<typeof sectionAt>[0]) => {
+  const t = lyricPosition();
+  const si = sectionAt(d, t);
+  const line = overlays.frame(t, lyricsMode, lyricStyle(), si >= 0 && d ? d.sections[si] : null, colors[1], song?.id, reduceMotion);
+  // A second readable heading behind a verse is distracting. Turn only
+  // typographic backgrounds into diffuse light, preserving the beat.
+  const soften = !!line && current?.meta.lyrics === "own";
+  if (soften !== !!backdrop.style.filter) backdrop.style.filter = soften ? "blur(14px) brightness(.66)" : "";
+  env.lyricTime = t;
+  env.lyric = !soften && line ? line.text : "";
+  env.lyricWords = !soften && line ? lineWordTimes(line) : null;
+};
+
 const loop = (now: number) => {
   requestAnimationFrame(loop);
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (paused || document.hidden || manual) return;
-  if (reduceMotion && !dirty) return;
+  if (reduceMotion && !dirty) {
+    // Freeze the scene, not the clock that follows the singer.
+    if (playing && mode === "full") drawLyrics(song ? analyses.get(song.id) ?? null : null);
+    return;
+  }
   dirty = false;
   const t0 = performance.now();
   tAcc += reduceMotion ? 0 : dt;
@@ -560,11 +589,7 @@ const loop = (now: number) => {
   const raw = sample(d, position(), playing);
   const s = reduceMotion ? { ...raw, beat: 0, onset: 0, drop: 0, energy: 0.5, bass: 0.4 } : smoother.step(raw, dt);
   if (mode === "full" && !reduceMotion) structure(d, s);
-  if (mode === "full") {
-    const pos = position();
-    const si = sectionAt(d, pos);
-    overlays.frame(lyricPosition(), lyricsMode, lyricStyle(), si >= 0 && d ? d.sections[si] : null, colors[1], song?.id);
-  }
+  if (mode === "full") drawLyrics(d);
   if (performance.now() < flashUntil) stage.style.filter = "brightness(2.2) contrast(1.3)";
   else if (flashUntil) { flashUntil = 0; applyFxFilterOnly(); }
   drawFrame(dt, tAcc, s);

@@ -48,8 +48,8 @@ vai para o git. Cria o ficheiro, corre a galeria e os testes, faz commit.
   (computador antigo, protectores de ecrã, consolas).
 - `intensity`: o escolhedor aproxima-a da intensidade da secção que começa
   (uma queda puxa cenas 4-5, uma intro 1-2).
-- `lyrics`: o estilo da letra que aparece por cima; `own` se a cena desenha
-  a letra ela própria (`env.lyric`), e então a camada de letra esconde-se.
+- `lyrics`: o estilo da letra que aparece por cima. Em `own`, a cena usa o título
+  e o artista como matéria gráfica e a letra fica na camada legível comum.
 
 ## Modelos
 

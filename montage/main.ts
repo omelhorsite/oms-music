@@ -11,6 +11,7 @@ import { buildTimeline, clipTime, rateAt, segmentAt, type Segment } from "./time
 
 // ---------------------------------------------------------------- estado
 let playing = false;
+let songRate = 1;
 // A posição pelas leituras da app, com a hora em que foram lidas; as
 // diferenças pequenas desfazem-se sem saltar (viz/clock.ts).
 const clock = new LyricClock(3);
@@ -164,7 +165,7 @@ const step = (t: number) => {
   const s = t - seg.t0;
   const want = clipTime(seg, s);
   if (playing && !paused) {
-    el.playbackRate = Math.max(0.25, Math.min(4, rateAt(seg, s)));
+    el.playbackRate = Math.max(0.25, Math.min(4, songRate * rateAt(seg, s)));
     if (el.paused) void el.play().catch(() => undefined);
     if (!el.seeking && Math.abs(el.currentTime - want) > 0.25 && want < (el.duration || 999)) el.currentTime = want;
   } else {
@@ -339,7 +340,8 @@ const handle = (msg: ToMontage) => {
   switch (msg.type) {
     case "state":
       playing = msg.playing;
-      clock.read({ position: msg.position, playing: msg.playing }, msg.at);
+      songRate = msg.rate || 1;
+      clock.read({ position: msg.position, playing: msg.playing, rate: songRate }, msg.at);
       if (!playing) for (const s of slots) s.el.pause();
       break;
     case "analysis":

@@ -1,41 +1,25 @@
-/**
- * O que aparece POR CIMA das cenas (ronda 2, pedido do dono): a letra em
- * momentos, a capa em momentos e o cartão do título no início de cada
- * música. Tudo DOM com transformações e animações na GPU (Web Animations);
- * nada por frame além de mudar opacidades e escalas.
- *
- * A letra segue as secções: com "às vezes" aparece nos refrões, nas quedas e
- * nos 10 s depois de um momento grande, e de 4 em 4 linhas no resto; com
- * "sempre", sempre. Cada palavra salta no seu tempo; as longas (> 0,6 s)
- * ficam maiores e a brilhar. O estilo vem do `meta.lyrics` da cena: 3D extrudido nas de
- * protector de ecrã, falhada nas de glitch, ASCII nas de terminal, néon nas
- * de synthwave, tinta nas calmas.
- */
-import { WORD_LEAD_S } from "./lib/scene";
+/** Lyrics, artwork and the title share the same space. The voice takes priority. */
+import { activeCue, fitSize, lyricColors, lyricCues, lyricIndex, type Cue } from "./lyricLayout";
 import type { LyricsMode, VizLyricLine, VizSection, VizSong } from "./protocol";
 
 export type LyricStyle = "extrude" | "glitch" | "ascii" | "neon" | "ink" | "none";
 
 const CSS = `
-.vz-lyr{position:fixed;left:6vw;right:6vw;top:50%;transform:translateY(-50%);text-align:center;pointer-events:none;z-index:5;display:flex;flex-wrap:wrap;justify-content:center;gap:.25em .4em;transition:opacity .45s ease}
-.vz-w{display:inline-block;margin:0 .14em;opacity:0;transform:scale(.6) translateY(.3em);transition:opacity .12s ease-out,transform .22s cubic-bezier(.2,1.6,.4,1);will-change:transform,opacity;position:relative}
-.vz-w.on{opacity:1;transform:none}
-.vz-w.long.on{transform:scale(1.18)}
-.vz-extrude{font-family:OMSWide,system-ui,sans-serif;font-size:min(7vw,72px);color:#fff;perspective:600px}
-.vz-extrude .vz-w{text-shadow:1px 1px 0 #444,2px 2px 0 #3a3a3a,3px 3px 0 #303030,4px 4px 0 #262626,5px 5px 0 #1c1c1c,6px 6px 0 #111,8px 10px 18px rgba(0,0,0,.6)}
-.vz-extrude .vz-w.on{animation:vzSpin 1.2s cubic-bezier(.2,.8,.2,1)}
-@keyframes vzSpin{0%{transform:rotateY(-80deg) scale(.7)}100%{transform:rotateY(0) scale(1)}}
-.vz-glitch{font:900 min(7.5vw,80px)/1 system-ui,sans-serif;color:#fff;text-transform:uppercase;letter-spacing:-.02em}
-.vz-glitch .vz-w.on{text-shadow:-3px 0 #ff1f5a,3px 0 #22e5ff;animation:vzJit .18s steps(2) 3}
-@keyframes vzJit{0%{transform:translate(2px,-1px) skewX(6deg)}50%{transform:translate(-3px,1px) skewX(-8deg)}100%{transform:none}}
-.vz-ascii{font:700 min(5.5vw,56px)/1.1 ui-monospace,Menlo,monospace;color:#7dffb0;text-shadow:0 0 8px #3dff8a}
-.vz-ascii .vz-w::before{content:""}
-.vz-neon{font:800 italic min(7vw,76px)/1 system-ui,sans-serif;color:#fff;text-shadow:0 0 6px #fff,0 0 18px var(--neon),0 0 42px var(--neon),0 0 80px var(--neon)}
-.vz-ink{font:600 min(6vw,62px)/1.15 system-ui,sans-serif;color:rgba(255,255,255,.95);text-shadow:0 2px 30px rgba(0,0,0,.6)}
-.vz-ink .vz-w{filter:blur(6px);transition:opacity .5s ease,filter .7s ease,transform .7s ease}
-.vz-ink .vz-w.on{filter:blur(0)}
-.vz-chorus{transform:translateY(-50%) scale(1.18)}
-.vz-extrude .vz-long,.vz-ink .vz-long,.vz-neon .vz-long{color:var(--hot,#fff)}
+.vz-lyr{position:fixed;inset:max(19vh,env(safe-area-inset-top)) max(8vw,env(safe-area-inset-right)) max(21vh,env(safe-area-inset-bottom)) max(8vw,env(safe-area-inset-left));display:grid;place-items:center;pointer-events:none;z-index:5;grid-template-columns:100%;grid-template-rows:100%;font:800 48px/1.29 system-ui,sans-serif;text-align:center;letter-spacing:-.018em;color:${lyricColors.waiting};--accent:${lyricColors.focus};-webkit-text-size-adjust:none}
+.vz-phrase{position:relative;width:fit-content;max-width:100%;min-width:0;overflow-wrap:anywhere;white-space:normal;text-wrap:balance;text-shadow:0 .035em .09em #000;isolation:isolate}
+.vz-phrase:before{content:"";position:absolute;inset:-1.12em -1.25em;background:rgba(5,3,14,.86);border-radius:1em;filter:blur(.56em);z-index:-1}
+.vz-w.sung{color:${lyricColors.sung}}
+.vz-w.now{color:var(--accent);text-shadow:0 .035em .09em #000,0 0 .42em var(--glow)}
+.vz-neon{--accent:${lyricColors.lavender}}
+.vz-glitch{--accent:${lyricColors.ice}}
+.vz-glitch .now{text-shadow:-.025em 0 #c02372,.025em 0 #196ba2}
+.vz-extrude .sung,.vz-extrude .now{text-shadow:0 .034em #47385d,0 .064em .025em #291c3c,0 .095em .135em #000}
+.vz-ascii{font-family:ui-monospace,Menlo,monospace;font-weight:700;--accent:${lyricColors.mint}}
+.vz-chorus{--accent:${lyricColors.focus}}
+.vz-phrase:after{content:"";position:absolute;top:calc(100% + max(12px,.28em));left:50%;width:min(1.7em,65%);height:max(2px,.043em);border-radius:1em;background:var(--accent);box-shadow:0 0 .26em var(--accent);transform:translateX(-50%) scaleX(var(--progress,0))}
+.vz-pages .vz-phrase:before{inset:0;background:rgba(5,3,14,.8);filter:none;border-radius:0}
+.vz-pages .vz-phrase:after,.vz-quiet .vz-phrase:after{display:none}
+.vz-quiet .now{text-shadow:0 .035em .09em #000}
 .vz-card{position:fixed;left:6vw;bottom:14vh;pointer-events:none;z-index:6;color:#fff;transition:opacity .8s ease,transform .8s ease}
 .vz-card b{display:block;font-family:OMSWide,system-ui,sans-serif;font-size:min(6vw,64px);line-height:1;text-shadow:3px 3px 0 #000,6px 6px 0 rgba(0,0,0,.4)}
 .vz-card span{display:inline-block;margin-top:.6em;font:600 min(2.4vw,22px)/1 system-ui,sans-serif;background:#fff;color:#000;padding:.3em .6em}
@@ -79,10 +63,17 @@ export class Overlays {
   private chorusText = new Set<string>();
   private lineEl: HTMLDivElement | null = null;
   private lineIndex = -1;
-  private wordEls: { el: HTMLSpanElement; t: number }[] = [];
+  private wordEls: HTMLSpanElement[] = [];
+  private cues: Cue[] = [];
+  private active = -2;
+  private progress = -1;
+  private pageHeight = 0;
+  private pages = 1;
+  private page = -1;
+  private art: HTMLDivElement | null = null;
   private card: HTMLDivElement | null = null;
   private lastBigAt = -99;
-  private cardUntil = 0;
+
 
   constructor() {
     addStyle();
@@ -90,7 +81,7 @@ export class Overlays {
 
   setLyrics(songId: string, lines: VizLyricLine[] | null) {
     this.songId = songId;
-    this.lines = lines && lines.length ? lines : null;
+    this.lines = lines?.length ? lines.filter(l => Number.isFinite(l.t) && Number.isFinite(l.end) && l.end >= l.t).sort((a,b) => a.t - b.t) : null;
     this.chorusText = this.lines ? repeated(this.lines) : new Set();
     this.clearLine();
   }
@@ -119,22 +110,29 @@ export class Overlays {
       setTimeout(() => c.remove(), 900);
     }, 4800);
     this.card = c;
-    this.cardUntil = performance.now() + 5200;
+
   }
 
   /** Um momento grande (queda, refrão): a letra fica à vista 10 s, e a capa entra. */
   bigMoment(t: number, cover: HTMLImageElement | null, intensity: number) {
     this.lastBigAt = t;
-    if (cover && Math.random() < 0.75) this.artMoment(cover, intensity);
+    if (cover && this.artFits(t) && Math.random() < 0.75) this.artMoment(cover, intensity);
   }
 
-  minorMoment(cover: HTMLImageElement | null) {
-    if (cover && Math.random() < 0.25) this.artMoment(cover, 0.4);
+  private artFits(t: number) {
+    return !this.lines?.some(line => line.t < t + 3.6 && line.end > t);
+  }
+
+  minorMoment(t: number, cover: HTMLImageElement | null) {
+    if (cover && this.artFits(t) && Math.random() < 0.25) this.artMoment(cover, 0.4);
   }
 
   /** A capa a entrar: voo com volta 3D, estilhaço em ladrilhos, píxeis, ou caleidoscópio. */
   artMoment(cover: HTMLImageElement, intensity: number) {
+    if (this.lineEl) return;
+    this.art?.remove();
     const host = document.createElement("div");
+    this.art = host;
     host.className = "vz-art";
     document.body.appendChild(host);
     const url = `url("${cover.src}")`;
@@ -210,86 +208,121 @@ export class Overlays {
   }
 
   private clearLine() {
-    if (this.lineEl) {
-      const el = this.lineEl;
-      el.style.opacity = "0";
-      setTimeout(() => el.remove(), 500);
-    }
+    // Removing synchronously avoids painting two lines in the same frame.
+    this.lineEl?.remove();
     this.lineEl = null;
     this.lineIndex = -1;
     this.wordEls = [];
+    this.cues = [];
+    this.active = -2;
+    this.progress = -1;
   }
 
-  /** Por frame: só mostra a linha certa e acende as palavras no seu tempo. */
-  frame(t: number, mode: LyricsMode, style: LyricStyle, section: VizSection | null, neon: string, songId: string | undefined) {
-    if (!this.lines || mode === "never" || style === "none" || songId !== this.songId || performance.now() < this.cardUntil) {
-      if (this.lineEl) this.clearLine();
-      return;
-    }
-    let idx = -1;
-    for (let i = 0; i < this.lines.length; i++) {
-      if (this.lines[i].t <= t) idx = i;
-      else break;
-    }
-    const line = idx >= 0 ? this.lines[idx] : null;
-    const live = line && t <= line.end + 0.4 && line.text.trim() !== "";
+  resize() {
+    if (this.lineEl) this.fit(this.lineEl);
+  }
+
+  private fit(el: HTMLDivElement) {
+    const phrase = el.firstElementChild as HTMLElement;
+    el.style.maxHeight = "";
+    const width = el.clientWidth, height = el.clientHeight;
+    if (!width || !height) return;
+    const max = Math.min(88, Math.max(20, Math.round(Math.min(width * .102, height * .255))));
+    const size = fitSize(16, max, (px) => {
+      el.style.fontSize = px + "px";
+      const bounds = phrase.getBoundingClientRect();
+      return bounds.width <= width + 1 && bounds.height <= height;
+    });
+    el.style.fontSize = size + "px";
+    // Extremely long paragraphs can exceed even the smallest comfortable
+    // font. Page them on whole rows without cutting graphemes or shrinking.
+    const row = parseFloat(getComputedStyle(el).lineHeight);
+    const rows = Math.max(1, Math.floor(height / row));
+    this.pageHeight = rows * row;
+    this.pages = Math.max(1, Math.ceil(Math.round(phrase.getBoundingClientRect().height / row) / rows));
+    this.page = -1;
+    el.scrollTop = 0;
+    phrase.style.alignSelf = this.pages > 1 ? "start" : "center";
+    el.style.overflow = this.pages > 1 ? "hidden" : "visible";
+    el.classList.toggle("vz-pages", this.pages > 1);
+    el.style.maxHeight = this.pages > 1 ? this.pageHeight + "px" : "";
+  }
+
+  private show(line: VizLyricLine, idx: number, style: LyricStyle, chorus: boolean, color: string) {
+    this.clearLine();
+    this.card?.remove();
+    this.art?.remove();
+    this.lineIndex = idx;
+    const el = document.createElement("div");
+    el.className = `vz-lyr vz-${style}${chorus ? " vz-chorus" : ""}`;
+    el.style.setProperty("--glow", /^#[0-9a-f]{6}$/i.test(color) ? color + "66" : "transparent");
+    const phrase = document.createElement("div");
+    phrase.className = "vz-phrase";
+    phrase.dir = "auto";
+    this.cues = lyricCues(line);
+    this.wordEls = this.cues.map(({ text }, i) => {
+      const word = document.createElement("span");
+      word.className = "vz-w";
+      word.textContent = text;
+      if (i) phrase.append(" ");
+      phrase.append(word);
+      return word;
+    });
+    el.append(phrase);
+    document.body.append(el);
+    this.lineEl = el;
+    this.fit(el);
+  }
+
+  frame(t: number, mode: LyricsMode, style: LyricStyle, section: VizSection | null, color: string, songId: string | undefined, quiet = false) {
+    const idx = this.lines && songId === this.songId && mode !== "never" && style !== "none"
+      ? lyricIndex(this.lines, t) : -1;
+    const line = this.lines?.[idx];
     const chorus = !!line && this.chorusText.has(line.text.trim().toLowerCase());
-    const moment =
-      mode === "always" ||
-      chorus ||
-      (section && (section.type === "chorus" || section.type === "drop" || section.type === "high")) ||
-      t - this.lastBigAt < 10 ||
-      idx % 4 === 0;
-    if (!live || !moment) {
+    const moment = mode === "always" || chorus || section?.type === "chorus" || section?.type === "drop" ||
+      section?.type === "high" || (t >= this.lastBigAt && t - this.lastBigAt < 10) || idx % 4 === 0;
+    if (!line || !moment) {
       if (this.lineEl) this.clearLine();
-      return;
+      return null;
     }
-    if (idx !== this.lineIndex) {
-      this.clearLine();
-      this.lineIndex = idx;
-      const el = document.createElement("div");
-      el.className = `vz-lyr vz-${style}${chorus ? " vz-chorus" : ""}`;
-      el.style.setProperty("--neon", neon);
-      el.style.setProperty("--hot", neon);
-      const words = line.words && line.words.length
-        ? line.words
-        : line.text.split(/\s+/).filter(Boolean).map((w, i, all): [number, number, string] => {
-            if (line.whole) return [line.t, line.end, w];
-            const span = Math.max(0.3, line.end - line.t);
-            const a = line.t + (span * 0.8 * i) / all.length;
-            return [a, a + (span * 0.8) / all.length, w];
-          });
-      for (const [a, b, w] of words) {
-        const s = document.createElement("span");
-        s.className = `vz-w${b - a > 0.6 ? " long vz-long" : ""}`;
-        s.textContent = style === "ascii" ? w.toUpperCase() : w;
-        el.appendChild(s);
-        this.wordEls.push({ el: s, t: a });
+    // A scene change never restyles a sentence halfway through singing it.
+    if (idx !== this.lineIndex) this.show(line, idx, style, chorus, color);
+    const el = this.lineEl!;
+    if (el.classList.contains("vz-quiet") !== quiet) el.classList.toggle("vz-quiet", quiet);
+    const active = activeCue(this.cues, t);
+    const changed = active !== this.active;
+    if (changed) {
+      this.active = active;
+      this.wordEls.forEach((word, i) => {
+        word.className = i === active ? "vz-w now" : i < active ? "vz-w sung" : "vz-w";
+      });
+    }
+    const ratio = Math.min(1, Math.max(0, (t - line.t) / Math.max(.01, line.end - line.t)));
+    const progress = Math.round(ratio * 100);
+    const tail = t - line.end;
+    const next = this.lines?.[idx + 1];
+    if (!quiet && tail > .1 && (!next || next.t - line.end > 1.4)) {
+      el.style.opacity = String(Math.max(0, 1 - (tail - .1) / .2));
+    } else if (el.style.opacity) el.style.opacity = "";
+    if (!quiet && this.progress !== progress) {
+      this.progress = progress;
+      el.style.setProperty("--progress", String(progress / 100));
+    }
+    if (this.pages > 1 && (changed || this.page < 0 || this.cues.length === 1)) {
+      const page = Math.min(this.pages - 1, this.cues.length === 1 ? Math.floor(ratio * this.pages) :
+        Math.floor((this.wordEls[active]?.offsetTop ?? 0) / this.pageHeight));
+      if (page !== this.page) {
+        this.page = page;
+        el.scrollTop = page * this.pageHeight;
       }
-      document.body.appendChild(el);
-      this.lineEl = el;
     }
-    for (const w of this.wordEls) if (t >= w.t - WORD_LEAD_S && !w.el.classList.contains("on")) w.el.classList.add("on");
-  }
-
-  /** A linha que está a tocar (com as palavras), para cenas que a desenham elas próprias. */
-  current(t: number): VizLyricLine | null {
-    if (!this.lines) return null;
-    let best: VizLyricLine | null = null;
-    for (const l of this.lines) {
-      if (l.t <= t && t <= l.end + 0.3) best = l;
-      if (l.t > t) break;
-    }
-    return best;
-  }
-
-  /** O texto da linha que está a tocar (Colagem, tipografia). */
-  currentLine(t: number): string {
-    return this.current(t)?.text ?? "";
+    return line;
   }
 
   clearAll() {
     this.clearLine();
     this.card?.remove();
+    this.art?.remove();
+    this.lastBigAt = -99;
   }
 }
