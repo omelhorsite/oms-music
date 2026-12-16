@@ -3,7 +3,7 @@
 import { ignoreKey, isEditing, ownsKeys } from "../playbackKeys";
 import { openVisualizer } from "@/features/viz/openVisualizer";
 import { useEffect, useRef } from "react";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { getTransport } from "@/contracts/transport";
 import { getPlaybackView } from "@/remote/mirror";
 import type { RightPanelTenant } from "./rightPanelModel";
@@ -57,6 +57,7 @@ export const DesktopShortcuts = ({
   onToggleShortcutsOverlay,
 }: DesktopShortcutsProps) => {
   const router = useRouter();
+  const focused = useIsFocused();
 
   // Latest-ref pattern: ONE stable pair of window listeners for the life of
   // the shell, reading fresh props/state through the ref - re-subscribing
@@ -75,6 +76,8 @@ export const DesktopShortcuts = ({
   const preMuteVolume = useRef<number | null>(null);
 
   useEffect(() => {
+    // A full-screen player can cover the still-mounted desktop search box.
+    if (!focused) return;
     const run = (action: ShortcutAction): void => {
       const { panelAvailable: wide, onToggleTenant: toggleTenant, onToggleSidebar: toggleSidebar, onToggleShortcutsOverlay: toggleOverlay, router: r } = stateRef.current;
       switch (action) {
@@ -190,7 +193,7 @@ export const DesktopShortcuts = ({
       window.removeEventListener("keydown", onKeyDown);
       if (mac) window.removeEventListener("mouseup", onMouseUp);
     };
-  }, []);
+  }, [focused]);
 
   return null;
 };
