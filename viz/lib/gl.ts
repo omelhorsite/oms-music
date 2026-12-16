@@ -78,7 +78,7 @@ export const hexToVec = (hex: string): [number, number, number] => {
  * vêm daqui.
  */
 const cache = new WeakMap<WebGL2RenderingContext, Map<string, { prog: WebGLProgram; checked: boolean }>>();
-const startProgram = (gl: WebGL2RenderingContext, frag: string): WebGLProgram => {
+const startProgram = (gl: WebGL2RenderingContext, frag: string, vertex: string): WebGLProgram => {
   const mk = (type: number, src: string) => {
     const sh = gl.createShader(type)!;
     gl.shaderSource(sh, src);
@@ -86,9 +86,11 @@ const startProgram = (gl: WebGL2RenderingContext, frag: string): WebGLProgram =>
     return sh;
   };
   const prog = gl.createProgram()!;
-  gl.attachShader(prog, mk(gl.VERTEX_SHADER, VERT));
-  gl.attachShader(prog, mk(gl.FRAGMENT_SHADER, frag));
-  gl.bindAttribLocation(prog, 0, "p");
+  for (const shader of [mk(gl.VERTEX_SHADER, vertex), mk(gl.FRAGMENT_SHADER, frag)]) {
+    gl.attachShader(prog, shader);
+    gl.deleteShader(shader);
+  }
+  if (vertex === VERT) gl.bindAttribLocation(prog, 0, "p");
   gl.linkProgram(prog);
   return prog;
 };
@@ -97,18 +99,19 @@ const verify = (gl: WebGL2RenderingContext, prog: WebGLProgram) => {
   const logs = gl.getAttachedShaders(prog)?.map((sh) => gl.getShaderInfoLog(sh)).filter(Boolean).join("\n");
   throw new Error(logs || gl.getProgramInfoLog(prog) || "shader");
 };
-const entryFor = (gl: WebGL2RenderingContext, frag: string) => {
+const entryFor = (gl: WebGL2RenderingContext, frag: string, vertex = VERT) => {
+  const key = vertex === VERT ? frag : vertex + "\0" + frag;
   let m = cache.get(gl);
   if (!m) { m = new Map(); cache.set(gl, m); }
-  let e = m.get(frag);
+  let e = m.get(key);
   if (e) {
-    m.delete(frag);
-    m.set(frag, e);
+    m.delete(key);
+    m.set(key, e);
     return e;
   }
   gl.getExtension("KHR_parallel_shader_compile");
-  e = { prog: startProgram(gl, frag), checked: false };
-  m.set(frag, e);
+  e = { prog: startProgram(gl, frag, vertex), checked: false };
+  m.set(key, e);
   if (m.size > 16) {
     const [oldest, old] = m.entries().next().value!;
     m.delete(oldest);
@@ -116,14 +119,14 @@ const entryFor = (gl: WebGL2RenderingContext, frag: string) => {
   }
   return e;
 };
-export const prewarmProgram = (gl: WebGL2RenderingContext, frag: string) => { entryFor(gl, frag); };
-export const cachedProgram = (gl: WebGL2RenderingContext, frag: string): WebGLProgram => {
-  const e = entryFor(gl, frag);
+export const prewarmProgram = (gl: WebGL2RenderingContext, frag: string, vertex = VERT) => { entryFor(gl, frag, vertex); };
+export const cachedProgram = (gl: WebGL2RenderingContext, frag: string, vertex = VERT): WebGLProgram => {
+  const e = entryFor(gl, frag, vertex);
   if (!e.checked) {
     try {
       verify(gl, e.prog);
     } catch (err) {
-      cache.get(gl)?.delete(frag);
+      cache.get(gl)?.delete(vertex === VERT ? frag : vertex + "\0" + frag);
       gl.deleteProgram(e.prog);
       throw err;
     }
@@ -150,4 +153,10 @@ export const sharedTriangle = (gl: WebGL2RenderingContext): WebGLVertexArrayObje
   let v = tris.get(gl);
   if (!v) { v = fullscreenTriangle(gl); tris.set(gl, v); }
   return v;
+};
+
+// A restored context retains its JS identity, but none of its GPU objects.
+export const forgetContext = (gl: WebGL2RenderingContext) => {
+  cache.delete(gl);
+  tris.delete(gl);
 };

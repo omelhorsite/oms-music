@@ -6,6 +6,8 @@ O que entra vai para "Por lançar"; o bump dá-lhe o número.
 
 ## Por lançar
 
+- O visualizador tem quatro cenários em Cinema 3D. A música guia a escolha entre o farol do Cabo da Roca, um palco depois do baile, o globo de espelhos e uma prensa rotativa.
+
 - No visualizador, cada verso aparece inteiro e mantém o tamanho. A cor acompanha a voz, mesmo quando mudas de velocidade ou recuas na música. O fundo escurece junto à letra para a poderes ler nas cenas claras.
 
 - Na web e no computador, o Espaço pausa e retoma a música mesmo depois de clicares noutro botão. Usa Tab para escolher um controlo e Enter para o ativar. A tecla ? mostra os atalhos.

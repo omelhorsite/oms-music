@@ -22,7 +22,7 @@ export interface VizPrefs {
 const initial = (): VizPrefs => {
   const stored = kvGetJson<Partial<VizPrefs>>(KEY);
   return {
-    selection: stored?.selection === "random" ? "random" : "style",
+    selection: stored?.selection === "random" || stored?.selection === "cinema" ? stored.selection : "style",
     lyrics: stored?.lyrics === "always" || stored?.lyrics === "never" ? stored.lyrics : "sometimes",
     favorites: Array.isArray(stored?.favorites) ? stored.favorites : [],
     banned: Array.isArray(stored?.banned) ? stored.banned : [],

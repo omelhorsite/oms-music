@@ -4,11 +4,12 @@
  * vivem em viz/scenes/<pacote>/<id>.ts, cada uma no seu pedaço de JS que só
  * se carrega quando é precisa (o índice, gerado, só traz o meta).
  */
+import { direction, isCinema } from "./direction";
 import { LyricClock } from "./clock";
-import { hexToVec, textureFrom } from "./lib/gl";
+import { forgetContext, hexToVec, textureFrom } from "./lib/gl";
 import { lerp } from "./lib/ease";
 import type { FrameInfo, SceneEnv, SceneHost, SceneInstance, SceneLayer, SceneMeta, SceneModule } from "./lib/scene";
-import { type FromViz, type LyricsMode, type SceneName, type ToViz, type VizFx, type VizSection, type VizSong } from "./protocol";
+import { type FromViz, type LyricsMode, type SceneName, type SceneSelection, type ToViz, type VizFx, type VizSection, type VizSong } from "./protocol";
 import { decode, sample, sectionAt, Smoother, type Decoded, type Signal } from "./signal";
 import { Overlays, lineWordTimes, type LyricStyle } from "./overlays";
 import { familyFor, localBagStore, ScenePicker, type PickContext } from "./selector";
@@ -37,7 +38,7 @@ let fx: VizFx = { crt: false, chroma: false, pixel: false, dither: false };
 let reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let lowPower = (navigator.hardwareConcurrency ?? 8) <= 4 || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 3;
 let paused = false;
-let selection: "random" | "style" = "random";
+let selection: SceneSelection = "style";
 let favorites: SceneName[] = [];
 let banned: SceneName[] = [];
 let cycleOnTrack = true;
@@ -190,17 +191,18 @@ const loadCover = (raw: string | null) => {
   cover = null;
   coverForGl = false;
   syncEnv();
-  if (!raw) return;
   const token = ++coverToken;
+  if (!raw) return;
   void resolveCoverUrl(raw).then((url) => {
-    if (token === coverToken) loadCoverImage(url);
+    if (token === coverToken) loadCoverImage(url, token);
   });
 };
 
-const loadCoverImage = (url: string) => {
+const loadCoverImage = (url: string, token: number) => {
   const img = new Image();
   img.crossOrigin = "anonymous";
   img.onload = () => {
+    if (token !== coverToken) return;
     cover = img;
     coverForGl = true;
     if (gl) {
@@ -217,7 +219,7 @@ const loadCoverImage = (url: string) => {
   img.onerror = () => {
     // Sem CORS: a capa serve ao DOM (janelas), não ao WebGL.
     const plain = new Image();
-    plain.onload = () => { cover = plain; syncEnv(); dirty = true; };
+    plain.onload = () => { if (token !== coverToken) return; cover = plain; syncEnv(); dirty = true; };
     plain.src = url;
   };
   img.src = url;
@@ -241,6 +243,13 @@ let sceneToken = 0;
 
 const resetLayers = () => {
   if (gl) {
+    gl.bindVertexArray(null);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.depthMask(true);
+    gl.depthFunc(gl.LESS);
+    gl.colorMask(true, true, true, true);
+    gl.clearColor(0, 0, 0, 0);
+    gl.blendFunc(gl.ONE, gl.ZERO);
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
@@ -294,6 +303,7 @@ const setScene = async (next: SceneName): Promise<void> => {
   if (!byId.has(next)) next = BACKGROUND;
   scene = next;
   const token = ++sceneToken;
+  if (contextLost && metaOf(next)?.layer === "gl") return;
   let mod: SceneModule;
   try {
     mod = await loadModule(next);
@@ -323,37 +333,73 @@ const setScene = async (next: SceneName): Promise<void> => {
   if (mode === "full" && !devMode) prefetch();
 };
 
+let contextLost = false;
+glCanvas.addEventListener("webglcontextlost", (event) => {
+  event.preventDefault();
+  contextLost = true;
+  if (metaOf(scene)?.layer === "gl") sceneToken++;
+  if (current?.meta.layer === "gl") disposeCurrent();
+  coverTex = null;
+  syncEnv();
+});
+glCanvas.addEventListener("webglcontextrestored", () => {
+  if (!gl) return;
+  contextLost = false;
+  forgetContext(gl);
+  if (cover && coverForGl) {
+    try { coverTex = textureFrom(gl, cover); } catch { coverForGl = false; }
+  }
+  syncEnv();
+  dirty = true;
+  if (metaOf(scene)?.layer === "gl") void setScene(scene);
+});
+
 /** Pré-carregar a que vem a seguir no baralho (e mandar compilar o shader dela, sem esperar). */
 const prefetch = () => {
-  const id = picker.peek(pickContext());
-  const go = () => loadModule(id).then((m) => { if (gl && m.prewarm) m.prewarm(gl); }).catch(() => {});
+  const d = song ? analyses.get(song.id) : null;
+  const now = position();
+  const cut = d?.sections.find((s) => s.t > now && (s.big || chaos) && (chaos || !isCinema(scene) || s.t - lastSwitchAt >= 16));
+  const id = picker.peek(pickContext(cut?.intensity, false, cut?.t));
+  const token = sceneToken;
+  const go = () => {
+    if (token !== sceneToken) return;
+    void loadModule(id).then((m) => {
+      if (token === sceneToken && gl && !contextLost) m.prewarm?.(gl);
+    }).catch(() => {});
+  };
   const idle = (window as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
   if (idle) idle(go, { timeout: 4000 });
   else setTimeout(go, 1500);
 };
 
-const pickContext = (intensity?: number): PickContext => {
+const pickContext = (intensity?: number, opening = false, t = position(), manual = false): PickContext => {
   const d = song ? analyses.get(song.id) ?? null : null;
+  const family = familyFor(song, d);
+  const songTags = (song?.tags ?? []).join(" ").toLowerCase();
   return {
-    selection,
-    family: familyFor(song, d),
+    selection, family, songTags, opening, manual,
+    mood: selection === "random" ? undefined : direction(songTags, family, d, t, song?.bpm),
     favorites,
     banned: broken.size ? [...banned, ...broken] : banned,
-    tier: tier(),
-    songTags: (song?.tags ?? []).join(" ").toLowerCase(),
-    intensity,
+    // A small screen can render Cinema at the low-power resolution. A
+    // measured frame-rate downgrade still takes priority over a manual choice.
+    tier: selection === "cinema" && lowPower && tierCap > 1 ? 2 : tier(),
+    intensity: intensity ?? d?.sections[sectionAt(d, t)]?.intensity,
   };
 };
 
 /** Seguinte: o escolhedor (aleatório ou pelo estilo). Anterior: a que passou antes. */
-const step = (dir: 1 | -1, intensity?: number) => {
+const step = (dir: 1 | -1, intensity?: number, opening = false) => {
   if (dir === -1 && history.length > 1) {
     history.pop();
     const back = history[history.length - 1];
+    if (banned.includes(back) || broken.has(back)) { step(-1); return; }
     void setScene(back);
     return;
   }
-  const next = picker.next(pickContext(intensity));
+  const manual = !opening && intensity === undefined;
+  const next = picker.next(pickContext(intensity, opening, position(), manual));
+  if (next === scene && current?.id === scene) return;
   history.push(next);
   if (history.length > 30) history.shift();
   void setScene(next);
@@ -384,7 +430,7 @@ const handle = (msg: ToViz) => {
         lastSection = -2;
         lastSwitchAt = msg.position;
         if (mode === "full" && cycleOnTrack && song && !locked) {
-          step(1);
+          step(1, undefined, true);
           if (msg.position < 2 && !reduceMotion) overlays.titleCard(song);
         } else current?.inst.song?.();
       }
@@ -393,6 +439,7 @@ const handle = (msg: ToViz) => {
     }
     case "analysis":
       analyses.set(msg.songId, msg.data ? decode(msg.data) : null);
+      if (mode === "full" && song?.id === msg.songId && msg.data && current && !devMode) prefetch();
       if (analyses.size > 12) analyses.delete(analyses.keys().next().value!);
       break;
     case "lyrics":
@@ -406,6 +453,8 @@ const handle = (msg: ToViz) => {
       break;
     case "config": {
       const prevMode = mode;
+      const changedSelection = msg.selection !== undefined && msg.selection !== selection;
+      if (changedSelection) { groupScene.clear(); history.length = 0; }
       mode = msg.mode;
       dirty = true;
       // Only fade the scene into a video. Lyrics must remain fully opaque.
@@ -437,9 +486,10 @@ const handle = (msg: ToViz) => {
         picker.saw(msg.scene);
         history.push(msg.scene);
         void setScene(msg.scene);
-      } else if (prevMode !== "full" || scene === BACKGROUND || banned.includes(scene)) {
+      } else if (prevMode !== "full" || changedSelection || scene === BACKGROUND || banned.includes(scene)) {
         resize();
-        step(1);
+        lastSwitchAt = position();
+        step(1, undefined, true);
       }
       applyFx();
       break;
@@ -519,11 +569,14 @@ const structure = (d: Decoded | null, s: Signal) => {
 };
 
 const boundary = (sec: VizSection, pos: number) => {
-  lastSwitchAt = pos;
-  const artOk = metaOf(scene)?.artwork !== "own";
+  const cinematic = isCinema(scene);
+  if (pos < lastSwitchAt) lastSwitchAt = pos;
+  if (cinematic && !chaos && pos - lastSwitchAt < 16) return;
+  const artOk = !cinematic && metaOf(scene)?.artwork !== "own";
   if ((sec.big || chaos) && !locked) {
+    lastSwitchAt = pos;
     const back = sec.group >= 0 ? groupScene.get(sec.group) : undefined;
-    if (back && !banned.includes(back) && !broken.has(back) && back !== scene && !chaos) {
+    if (back && back !== scene && !chaos && picker.pool(pickContext(sec.intensity)).some((m) => m.id === back)) {
       picker.saw(back);
       history.push(back);
       void setScene(back);
@@ -531,8 +584,10 @@ const boundary = (sec: VizSection, pos: number) => {
       step(1, sec.intensity);
       if (sec.group >= 0) groupScene.set(sec.group, scene);
     }
-    flashUntil = performance.now() + (sec.type === "drop" ? 140 : 80);
-    overlays.bigMoment(lyricPosition(), artOk ? cover : null, sec.intensity);
+    if (chaos || (!cinematic && !isCinema(scene) && sec.intensity > 0.6)) {
+      flashUntil = performance.now() + (sec.type === "drop" ? 140 : 80);
+    }
+    overlays.bigMoment(lyricPosition(), artOk && !isCinema(scene) ? cover : null, sec.intensity);
     if (chaos) { fx = { crt: Math.random() < 0.5, chroma: Math.random() < 0.5, pixel: Math.random() < 0.2, dither: Math.random() < 0.3 }; applyFx(); }
   } else {
     colors = [colors[1], colors[2], colors[0]];

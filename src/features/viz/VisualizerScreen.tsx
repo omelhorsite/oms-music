@@ -128,7 +128,7 @@ const SettingsPanel = ({ onClose }: { onClose: () => void }) => {
   const prefs = useVizPrefs();
   const locale = useLocale();
   const catalog = useVizCatalog((c) => c.scenes);
-  const scenes = [...catalog].sort((a, b) => sceneDisplayName(a, locale, a.id).localeCompare(sceneDisplayName(b, locale, b.id), locale));
+  const scenes = catalog.filter((s) => prefs.selection !== "cinema" || s.pack === "cinema").sort((a, b) => sceneDisplayName(a, locale, a.id).localeCompare(sceneDisplayName(b, locale, b.id), locale));
   const { width } = useWindowDimensions();
   const wide = width >= 720;
   return (
@@ -144,8 +144,9 @@ const SettingsPanel = ({ onClose }: { onClose: () => void }) => {
         <Text style={{ flex: 1, color: "#fff", fontSize: 17, fontWeight: "700" }}>{t("native.viz.settings")}</Text>
         <GhostIconButton icon="x" color="#fff" accessibilityLabel={t("native.viz.close")} onPress={onClose} />
       </View>
-      <View style={{ flexDirection: "row", gap: 8, paddingHorizontal: 16, paddingVertical: 8 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16, paddingVertical: 8 }}>
         <Toggle label={t("native.viz.selStyle")} on={prefs.selection === "style"} onPress={() => setVizSelection("style")} />
+        <Toggle label={t("native.viz.selCinema")} on={prefs.selection === "cinema"} onPress={() => setVizSelection("cinema")} />
         <Toggle label={t("native.viz.selRandom")} on={prefs.selection === "random"} onPress={() => setVizSelection("random")} />
       </View>
       <Text style={{ color: "#a3a3a3", fontSize: 13, paddingHorizontal: 16, paddingBottom: 6 }}>{t("native.viz.prefsHint")}</Text>

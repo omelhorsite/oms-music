@@ -1367,6 +1367,7 @@
         "pixel8": "8-bit"
       },
       "settings": "Visuals",
+      "selCinema": "3D Cinema",
       "selRandom": "Random",
       "selStyle": "By the music's style",
       "fav": "Favourite",
