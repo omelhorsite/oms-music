@@ -239,6 +239,7 @@ export const DesktopShell = ({ children }: DesktopShellProps) => {
       {desktop ? (
         <DesktopShortcuts
           key="shortcuts"
+          shortcutsOpen={shortcutsOpen}
           panelAvailable={panelWide}
           onToggleTenant={toggleTenant}
           onToggleSidebar={toggleSidebar}
@@ -295,7 +296,7 @@ export const DesktopShell = ({ children }: DesktopShellProps) => {
             // ela, sem cartão próprio). overflow visible + zIndex: a lista da
             // pesquisa pendura por baixo e não pode ficar tapada.
             <div key="topbar" style={{ height: TOPBAR_HEIGHT, flex: "0 0 auto", position: "relative", zIndex: 30, display: "flex" }}>
-              <DesktopTopBar />
+              <DesktopTopBar onOpenShortcuts={() => setShortcutsOpen(true)} />
             </div>
           ) : null}
           {/* Com chave: a barra de cima aparece e desaparece ao lado dela no

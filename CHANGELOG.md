@@ -6,6 +6,8 @@ O que entra vai para "Por lançar"; o bump dá-lhe o número.
 
 ## Por lançar
 
+- Na web e no computador, o Espaço pausa e retoma a música mesmo depois de clicares noutro botão. Usa Tab para escolher um controlo e Enter para o ativar. A tecla ? mostra os atalhos.
+
 - Guarda um instante ou uma passagem em Momentos na Biblioteca. Podes ouvir em repetição, ajustar o intervalo, partilhar o minuto ou ensaiar duas ou mais linhas da letra.
 - No Início, Redescobrir oferece excertos de 12 segundos. Viagem permite experimentar uma ordem diferente para as próximas músicas e desfazer.
 - O Histórico mostra repetições, hora e dispositivo, permite guardar as músicas visíveis numa playlist e retomar até três filas interrompidas enquanto a app estiver aberta.

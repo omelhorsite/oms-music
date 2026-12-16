@@ -983,6 +983,8 @@
       "viewCompact": "Vista compacta",
       "viewGrid": "Vista de grelha",
       "shortcutsTitle": "Atalhos de teclado",
+      "spaceKey": "Espaço",
+      "shortcutActivate": "Navegar e ativar a seleção",
       "shortcutPlayPause": "Reproduzir ou pausar",
       "shortcutSeek": "Recuar / avançar 5 segundos",
       "shortcutBareVolume": "Subir / descer o volume",

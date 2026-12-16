@@ -983,6 +983,8 @@
       "viewCompact": "Compact view",
       "viewGrid": "Grid view",
       "shortcutsTitle": "Keyboard shortcuts",
+      "spaceKey": "Space",
+      "shortcutActivate": "Navigate and activate selection",
       "shortcutPlayPause": "Play or pause",
       "shortcutSeek": "Seek back / forward 5 seconds",
       "shortcutBareVolume": "Volume up / down",
