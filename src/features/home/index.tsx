@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Image, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { Image, Platform, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMixes } from "@/api/queries/mixes";
@@ -35,7 +35,7 @@ import {
   useContainerWidth,
   type TopTileItem,
 } from "@/ui";
-import { PressableScale, Reveal } from "@/ui/motion";
+import { PressableScale, Reveal, useReducedMotion } from "@/ui/motion";
 import { ListRow, PageState, SectionLabel, useGutter } from "@/ui/page";
 import { ArtCard, ArtRail, useCardWidth } from "./artRail";
 import { useFriendsStripActive, useFriendsStripSlot } from "./friendsSlot";
@@ -133,6 +133,8 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollView>(null);
   useTabScrollToTop(scrollRef);
+  const reduce = useReducedMotion();
+  const nativeHeader = Platform.OS !== "web" && !reduce;
   const bottomPadding = useContentBottomPadding();
   const cardWidth = useCardWidth();
   const artistWidth = useCardWidth(true);
@@ -314,18 +316,19 @@ export default function HomeScreen() {
   return (
     <ScrollView
       ref={scrollRef}
-      style={{ flex: 1, backgroundColor: tokens.background }}
-      contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: bottomPadding + 24 }}
+      stickyHeaderIndices={nativeHeader ? [0] : undefined}
+      stickyHeaderHiddenOnScroll={nativeHeader}
+      style={{ flex: 1, backgroundColor: tokens.background, marginTop: insets.top }}
+      contentContainerStyle={{ paddingBottom: bottomPadding + 24 }}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
           onRefresh={() => void refetchAll()}
           tintColor={tokens.mutedForeground}
-          progressViewOffset={insets.top}
         />
       }
     >
-      <View style={{ paddingHorizontal: gutter, flexDirection: "row", alignItems: "center", gap: 10 }}>
+      <View style={{ paddingTop: 8, paddingBottom: 4, backgroundColor: tokens.background, paddingHorizontal: gutter, flexDirection: "row", alignItems: "center", gap: 10 }}>
         <Image source={require("../../../assets/images/icon.png")} style={{ width: 32, height: 32, borderRadius: 9 }} />
         <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={{ flex: 1, fontSize: 24, fontWeight: "700", color: tokens.foreground, letterSpacing: -0.8 }}>
           {name ? greeting + ", " + name : greeting}

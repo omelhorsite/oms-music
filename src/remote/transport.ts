@@ -200,6 +200,7 @@ export const createRemoteTransportDecorator =
         return true;
       },
       applyJourney: (order, proposed) => !isController() && !!base.applyJourney?.(order, proposed),
+      undoQueueEdit: (expected, before) => !isController() && !!base.undoQueueEdit?.(expected, before),
       extendShuffle: base.extendShuffle
         ? (order, complete) => !isController() && !!base.extendShuffle?.(order, complete)
         : undefined,

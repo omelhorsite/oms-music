@@ -5,7 +5,7 @@
  * validated cable commands). The pre-registration default is an inert no-op
  * so packages can land in any order.
  */
-import type { EqBands, LoopMode, PlaybackMode, QueueContext } from "@/domain/playback";
+import type { EqBands, LoopMode, PlaybackMode, QueueContext, QueueState } from "@/domain/playback";
 import type { Song } from "@/domain/song";
 
 export interface TransportActions {
@@ -37,6 +37,8 @@ export interface TransportActions {
   playNext(song: Song): void;
   removeFromQueue(visibleIndex: number): void;
   reorderQueue(fromVisible: number, toVisible: number): void;
+  /** Restore one edit in place, only on the device owning this exact order. */
+  undoQueueEdit?(expected: QueueState, before: QueueState): boolean;
   setQueue(
     songs: Song[],
     startIndex?: number,

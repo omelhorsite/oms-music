@@ -13,6 +13,9 @@ import {
   buildSuggestions,
   deriveArtistEntries,
   pickTopResult,
+  previewSuggestions,
+  highlightedSuggestion,
+  suggestionKey,
   resolveSearchView,
   toAlbumHits,
   type KindState,
@@ -285,5 +288,34 @@ describe("resolveSearchView", () => {
       status: "empty",
       alternative: { kind: "songs", count: 2 },
     });
+  });
+});
+
+describe("instant search previews", () => {
+  const hits = buildSuggestions({
+    songs: [song(1, "A carta"), song(2, "Carta"), song(3, "Cântico", [songArtist("João", "joao")])],
+    directArtists: [artist(1, "Carlos")],
+    albums: toAlbumHits([album("Carta", "Ana"), album("Carta", "Rita")], "ca"),
+    playlists: [playlist(1, "Casa")],
+  });
+  it("uses the current value and never offers the old selection after replacing or clearing it", () => {
+    expect(previewSuggestions(hits, "carla")).toEqual([]);
+    expect(previewSuggestions(hits, "")).toEqual([]);
+    expect(previewSuggestions(hits, "carta").map(suggestionKey)[0]).toBe("song:2");
+    expect(previewSuggestions(hits, "joao cantico").map(suggestionKey)).toEqual(["song:3"]);
+    expect(previewSuggestions(hits, "cantico joao").map(suggestionKey)).toEqual(["song:3"]);
+  });
+  it("keeps the cursor on the same row or falls back to all results", () => {
+    const reordered = [hits[2], hits[1], hits[0]];
+    expect(highlightedSuggestion(reordered, null)).toBe(0);
+    expect(highlightedSuggestion(reordered, null, true)).toBe(reordered.length);
+    expect(highlightedSuggestion(reordered, "song:1", true)).toBe(2);
+    expect(highlightedSuggestion(reordered, "song:1")).toBe(2);
+    expect(highlightedSuggestion(reordered, "song:4")).toBe(3);
+    expect(highlightedSuggestion(reordered, "all")).toBe(3);
+  });
+  it("keeps stable identities across different kinds and same-named albums", () => {
+    expect(new Set(hits.map(suggestionKey)).size).toBe(hits.length);
+    expect(previewSuggestions(hits, "casa").map(suggestionKey)).toEqual(["playlist:1"]);
   });
 });

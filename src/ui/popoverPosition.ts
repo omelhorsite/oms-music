@@ -62,3 +62,32 @@ export const popoverPlacement = (
     top: clamp(y, margin, Math.max(margin, window.height - size.height - margin)),
   };
 };
+
+/** One placement for taps, secondary clicks and keyboard activation.
+ * The unclipped pointer is the origin of the opening animation. */
+export function menuFrame(
+  anchor: PopoverAnchor | null,
+  window: PopoverWindow,
+  insets: { top: number; right: number; bottom: number; left: number },
+  requested: PopoverSize,
+  side?: PopoverSide,
+) {
+  const available = {
+    width: window.width - insets.left - insets.right,
+    height: window.height - insets.top - insets.bottom,
+  };
+  const width = Math.max(1, Math.min(requested.width, available.width - 2 * POPOVER_MARGIN));
+  const height = Math.max(1, Math.min(requested.height, available.height - 2 * POPOVER_MARGIN));
+  const x = anchor ? anchor.x - insets.left : (available.width - width) / 2;
+  const y = anchor ? anchor.y - insets.top : (available.height - height) / 2;
+  const { top, left } = popoverPlacement({ x, y }, { width, height }, available, POPOVER_MARGIN,
+    side ?? {
+      horizontal: x > available.width / 2 ? "end" : "start",
+      vertical: y > available.height / 2 ? "above" : "below",
+    });
+  return {
+    top: top + insets.top, left: left + insets.left, width, height,
+    originX: anchor ? clamp(x - left, 0, width) - width / 2 : 0,
+    originY: anchor ? clamp(y - top, 0, height) - height / 2 : 0,
+  };
+}

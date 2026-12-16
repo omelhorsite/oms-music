@@ -9,9 +9,9 @@ import type { Href } from "expo-router";
 import type { AlbumSummary } from "@/domain/album";
 import { artistDisplayName, artistRouteSegment } from "@/domain/album";
 import type { Artist } from "@/domain/artist";
-import { artistNamesList, primaryArtists } from "@/domain/format";
+import { artistNamesList, formatArtists, primaryArtists } from "@/domain/format";
 import type { Playlist } from "@/domain/playlist";
-import { rankByMatch } from "@/domain/rank";
+import { matchScore, rankByMatch } from "@/domain/rank";
 import type { Song } from "@/domain/song";
 import { albumRoute } from "@/lib/routes";
 
@@ -253,3 +253,39 @@ export const buildSuggestions = (lists: {
 /** Album route for a hit; a missing artist keeps the literal "null". */
 export const albumHitRoute = (album: SearchAlbumHit): Href =>
   albumRoute(album.artistSegment, album.name);
+
+export const suggestionKey = (hit: SearchSuggestion): string => {
+  switch (hit.kind) {
+    case "song": return `song:${hit.song.id}`;
+    case "playlist": return `playlist:${hit.playlist.id}`;
+    case "artist": return `artist:${hit.entry.artist?.id ?? hit.entry.segment}`;
+    case "album": return `album:${JSON.stringify([hit.album.artistSegment, hit.album.name])}`;
+  }
+};
+
+/** Follow an explicit keyboard selection through reordering. If a candidate
+ * disappears, Enter opens the complete search instead of playing its replacement. */
+export const highlightedSuggestion = (hits: SearchSuggestion[], key: string | null, preview = false): number => {
+  if (key === null) return preview ? hits.length : 0;
+  const index = hits.findIndex((hit) => suggestionKey(hit) === key);
+  return index < 0 ? hits.length : index;
+};
+
+export const previewSuggestions = (previous: SearchSuggestion[], term: string): SearchSuggestion[] => {
+  const label = (hit: SearchSuggestion): string => {
+    switch (hit.kind) {
+      case "song": return hit.song.title;
+      case "artist": return hit.entry.name;
+      case "album": return hit.album.name;
+      case "playlist": return hit.playlist.name;
+    }
+  };
+  const matches = previous.filter((hit) => {
+    if (matchScore(label(hit), term)) return true;
+    if (hit.kind !== "song") return false;
+    const artist = formatArtists(hit.song);
+    return !!artist && (matchScore(`${artist} ${hit.song.title}`, term) > 0 ||
+      matchScore(`${hit.song.title} ${artist}`, term) > 0);
+  });
+  return rankByMatch(matches, term, label);
+};

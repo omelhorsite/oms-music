@@ -18,7 +18,7 @@ import {
 } from "react-native";
 import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/theme/provider";
-import { useReducedMotion } from "./motion";
+import { EASE_OUT, useReducedMotion } from "./motion";
 
 export interface FilterPill {
   key: string;
@@ -52,29 +52,47 @@ export const FilterPills = ({
   const { tokens } = useTheme();
   const reduce = useReducedMotion();
   const [layouts, setLayouts] = useState<Record<string, LayoutRectangle>>({});
-  const [barX] = useState(() => new Animated.Value(0));
-  const [barW] = useState(() => new Animated.Value(0));
-  const initialized = useRef(false);
+  // Animate the two ends of the underline separately, on the native driver.
+  const [bar] = useState(() => {
+    const left = new Animated.Value(0);
+    const right = new Animated.Value(0);
+    return {
+      left, right,
+      center: Animated.divide(Animated.add(left, right), 2),
+      scale: Animated.divide(Animated.subtract(right, left), 2),
+    };
+  });
+  const lastX = useRef<number | null>(null);
   // Acende no toque, antes de o ecrã acabar de trocar.
   // Vale só enquanto o ecrã ainda não mudou o activeKey.
   const [pending, setPending] = useState<{ key: string; from: string } | null>(null);
-  const shownKey = pending && pending.from === activeKey ? pending.key : activeKey;
+  if (pending && pending.from !== activeKey) setPending(null);
+  const shownKey = pending?.key ?? activeKey;
 
   const active = layouts[shownKey];
 
   useEffect(() => {
     if (!active) return;
-    if (!initialized.current || reduce) {
-      barX.setValue(active.x);
-      barW.setValue(active.width);
-      initialized.current = true;
+    const previous = lastX.current;
+    lastX.current = active.x;
+    const end = active.x + active.width;
+    if (previous === null || reduce) {
+      bar.left.setValue(active.x);
+      bar.right.setValue(end);
       return;
     }
-    Animated.parallel([
-      Animated.spring(barX, { toValue: active.x, useNativeDriver: false, speed: 24, bounciness: 4 }),
-      Animated.spring(barW, { toValue: active.width, useNativeDriver: false, speed: 24, bounciness: 4 }),
-    ]).start();
-  }, [active, barX, barW, reduce]);
+    const edge = (value: Animated.Value, toValue: number, trailing: boolean) =>
+      Animated.timing(value, {
+        toValue, duration: 230, delay: trailing ? 45 : 0,
+        easing: EASE_OUT, useNativeDriver: true, isInteraction: false,
+      });
+    const move = Animated.parallel([
+      edge(bar.left, active.x, active.x > previous),
+      edge(bar.right, end, active.x < previous),
+    ]);
+    move.start();
+    return () => move.stop();
+  }, [active, bar, reduce]);
 
   const row = (
     <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: 22, height: TAB_HEIGHT }}>
@@ -83,13 +101,12 @@ export const FilterPills = ({
           pointerEvents="none"
           style={{
             position: "absolute",
-            left: 0,
+            left: -1,
             bottom: 4,
             height: 2,
-            borderRadius: 1,
             backgroundColor: tokens.foreground,
-            transform: [{ translateX: barX }],
-            width: barW,
+            transform: [{ translateX: bar.center }, { scaleX: bar.scale }],
+            width: 2,
           }}
         />
       ) : null}

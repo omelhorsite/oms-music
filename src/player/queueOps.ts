@@ -68,6 +68,24 @@ export const shuffleArray = <T>(items: readonly T[], rng: () => number = Math.ra
 export const currentSongOf = (state: QueueState): Song | null =>
   state.queue[state.queueOrder[state.queueIndex] ?? -1] ?? null;
 
+/** Undo without inserting a second copy, pinning a manual slot or reviving
+ * the identity of an old order consumed by a pending playlist extension. */
+export const undoQueueEdit = (
+  state: QueueState, expected: QueueState, before: QueueState,
+): QueueState => {
+  if (
+    state.queue !== expected.queue || state.queueOrder !== expected.queueOrder ||
+    state.queueIndex !== expected.queueIndex || state.shuffle !== before.shuffle ||
+    !currentSongOf(state) || currentSongOf(state) !== currentSongOf(before)
+  ) return state;
+  return {
+    queue: before.queue,
+    queueIndex: before.queueIndex,
+    queueOrder: inheritManualEntries(before.queueOrder, [...before.queueOrder]),
+    shuffle: before.shuffle,
+  };
+};
+
 export const emptyQueueState = (): QueueState => ({
   queue: [],
   queueOrder: [],

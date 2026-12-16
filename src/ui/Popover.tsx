@@ -1,104 +1,113 @@
-/**
- * Anchored popover (plano-uma-so-app 4.3, "Menus" row): the desktop-width
- * replacement for the full-width bottom sheet - "a 2560px drawer for a
- * five-item menu" is the audit line this component retires. Same RN Modal
- * transport as the sheet (so Escape closes it through onRequestClose on
- * web and the back button does on Android, should it ever render there),
- * but the card sits AT the anchor, clamped to the window by the pure
- * popoverPlacement module.
- *
- * The card renders transparent until its first onLayout: placement needs
- * the measured height, and a one-frame flash at the unclamped position
- * reads as a glitch every single right-click.
- */
+/** A measured, scrollable card. Do not start animating until the first
+ * layout resolves, so a press near the lower edge never flashes offscreen. */
 import React, { useState } from "react";
 import {
+  Animated,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
-  View,
 } from "react-native";
-import {
-  popoverPlacement,
-  POPOVER_MARGIN,
-  type PopoverAnchor,
-  type PopoverSide,
-} from "./popoverPosition";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { menuFrame, type PopoverAnchor, type PopoverSide } from "./popoverPosition";
+import { useTween } from "./motion";
 import { heavyShadow } from "./uiTheme";
 import { useT } from "@/i18n";
 import { useTheme } from "@/theme/provider";
 
 export interface PopoverProps {
   visible: boolean;
-  anchor: PopoverAnchor;
+  /** A keyboard invocation without coordinates opens in the centre. */
+  anchor: PopoverAnchor | null;
   onClose: () => void;
   children: React.ReactNode;
-  /** Card width; menus read best around 300px. */
   width?: number;
-  /** Tallest the card may grow before its content scrolls (default 480). */
   maxHeight?: number;
-  /** Which corner of the card sits at the anchor (default: top-left). */
   side?: PopoverSide;
+  /** Track menus open from the press and lightly dim the underlying list. */
+  contextual?: boolean;
 }
 
-export const Popover = ({
-  visible,
+export const Popover = (props: PopoverProps) => props.visible ? <OpenPopover {...props} /> : null;
+
+const OpenPopover = ({
   anchor,
   onClose,
   children,
   width = 300,
-  maxHeight: maxHeightProp = 480,
+  maxHeight = 480,
   side,
+  contextual = false,
 }: PopoverProps) => {
   const { tokens } = useTheme();
   const closeLabel = useT()("native.common.close");
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const [measuredHeight, setMeasuredHeight] = useState<number | null>(null);
-
-  if (!visible) return null;
-
-  const maxHeight = Math.min(maxHeightProp, windowHeight - 16);
-  const placement = popoverPlacement(
-    anchor,
-    { width, height: measuredHeight ?? maxHeight },
-    { width: windowWidth, height: windowHeight },
-    POPOVER_MARGIN,
-    side,
-  );
+  const window = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const [measured, setMeasured] = useState<number | null>(null);
+  const position = menuFrame(anchor, window, insets, { width, height: measured ?? maxHeight },
+    side ?? (contextual ? undefined : {}));
+  const progress = useTween(measured == null ? 0 : 1, { duration: 165 });
+  const from = (start: number, end = 0) => progress.interpolate({ inputRange: [0, 1], outputRange: [start, end] });
+  const heightLimit = Math.max(1, Math.min(maxHeight, window.height - insets.top - insets.bottom - 16));
 
   return (
-    <Modal transparent statusBarTranslucent animationType="fade" onRequestClose={onClose}>
-      {/* Bare scrim: a context menu dims nothing, it just claims the next
-          click. Sibling behind the card, same reasoning as BottomSheet. */}
+    <Modal transparent statusBarTranslucent animationType="none" onRequestClose={onClose}>
+      {contextual && (
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill,
+          { backgroundColor: "rgba(0,0,0,0.28)", opacity: progress }]} />
+      )}
       <Pressable
+        accessible={!contextual}
+        focusable={!contextual}
+        accessibilityElementsHidden={contextual}
+        importantForAccessibility={contextual ? "no-hide-descendants" : "auto"}
         onPress={onClose}
+        accessibilityRole="button"
         accessibilityLabel={closeLabel}
         style={StyleSheet.absoluteFill}
       />
-      <View
-        onLayout={(event) => setMeasuredHeight(Math.round(event.nativeEvent.layout.height))}
+      <Animated.View
+        onLayout={(event) => setMeasured(Math.ceil(event.nativeEvent.layout.height))}
+        accessibilityRole={contextual ? "menu" : undefined}
+        {...(Platform.OS === "web" && contextual ? { onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
+          if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+          const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])'));
+          if (!items.length) return;
+          event.stopPropagation();
+          event.preventDefault();
+          const i = items.indexOf(document.activeElement as HTMLElement);
+          const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+            : (i + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+          items[next]?.focus();
+        } } : {})}
+        onAccessibilityEscape={onClose}
         style={[
           {
             position: "absolute",
-            left: placement.left,
-            top: placement.top,
-            width,
-            maxHeight,
-            borderRadius: 12,
+            left: position.left,
+            top: position.top,
+            width: position.width,
+            maxHeight: heightLimit,
+            borderRadius: contextual ? 18 : 12,
             backgroundColor: tokens.popover,
             borderWidth: 1,
             borderColor: tokens.border,
             paddingVertical: 6,
             overflow: "hidden",
-            opacity: measuredHeight == null ? 0 : 1,
+            opacity: progress,
+            transform: contextual ? [
+              { translateX: from(position.originX * 0.1) },
+              { translateY: from(position.originY * 0.1) },
+              { scale: from(0.9, 1) },
+            ] : undefined,
           },
           heavyShadow,
         ]}
       >
-        <ScrollView bounces={false}>{children}</ScrollView>
-      </View>
+        <ScrollView bounces={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+      </Animated.View>
     </Modal>
   );
 };

@@ -16,32 +16,29 @@
 import React from "react";
 import { Animated, Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { LikeButton } from "@/features/player/LikeButton";
-import { Reveal } from "@/ui/motion";
+import { Reveal, useReducedMotion } from "@/ui/motion";
 import { MusicSignal } from "@/ui/MusicSignal";
 import { useLikedIds, useToggleLike } from "@/api/queries/likedSongs";
 import { setPlayerMode } from "@/features/player/mode";
 import { useBeatPulse } from "@/features/viz/beatPulse";
 import { useArtworkTint } from "@/theme/useArtworkTint";
-import { artworkSourceUri } from "@/ui";
+import { ArtworkImage, artworkSourceUri } from "@/ui";
 import { Icon } from "@/ui/icons";
-import { Image } from "expo-image";
-import { useRouter } from "expo-router";
+import { Link, useIsFocused, useRouter } from "expo-router";
 import { getTransport } from "@/contracts/transport";
 import { cardPressRole } from "@/ui/a11y";
 import { songArtworkSource } from "@/domain/artwork";
 import { formatArtists } from "@/domain/format";
-import { isDjClip } from "@/domain/song";
+import { isDjClip, type Song } from "@/domain/song";
 import { DjNowArtwork } from "@/features/dj/DjArtwork";
-import { imageUrl } from "@/api/mediaUrl";
 import { haptics } from "@/lib/haptics";
-import { PLACEHOLDER_ARTWORK } from "@/theme/placeholder";
 import { useTheme } from "@/theme/provider";
 import { ACCENT, SCRIM_BASE } from "@/theme/tokens";
 import { useT } from "@/i18n";
 import { getShellSlots, useShellSlotsVersion } from "./slots";
 import { usePillPlayerState, usePillProgress } from "./usePillPlayerState";
 import { OVERLAY_PILL_HEIGHT } from "./metrics";
-import { PauseGlyph, PlayGlyph } from "./glyphs";
+import { PlaybackGlyph } from "@/ui/PlaybackGlyph";
 import { MiniPlayerSwipe } from "./MiniPlayerSwipe";
 import { openPlayerSheet } from "@/features/player/sheet/sheetStore";
 import { hasOptimisticPlay, togglePlaybackOptimistic, useShownPlaying } from "@/features/player/optimisticPlay";
@@ -51,34 +48,52 @@ const ART = 44;
 
 export const MiniPlayer = ({ attachedTop = false }: { attachedTop?: boolean }) => {
   const { song, buffering } = usePillPlayerState();
+  const reduce = useReducedMotion();
+  if (!song) return null;
+  const pill = <MiniPlayerContent song={song} buffering={buffering} attachedTop={attachedTop} />;
+  return Platform.OS === "ios" && parseInt(String(Platform.Version), 10) >= 18 && !reduce && !isDjClip(song)
+    ? <Link href="/(player)/now-playing" push asChild>{pill}</Link>
+    : pill;
+};
+
+// Link injeta o mesmo onPress para o toque e para o gesto vertical.
+// Só a capa fornece o retângulo de origem da transição do iOS.
+function MiniPlayerContent({ song, buffering, attachedTop, onPress }: {
+  song: Song;
+  buffering: boolean;
+  attachedTop: boolean;
+  onPress?: () => void;
+}) {
   const playing = useShownPlaying();
   useShellSlotsVersion();
   const { tokens, scheme } = useTheme();
   const { width } = useWindowDimensions();
-  const likes = useLikedIds(!!song);
+  const likes = useLikedIds(true);
   const toggleLike = useToggleLike();
   const t = useT();
   const router = useRouter();
-  const pulse = useBeatPulse(true);
-  const glow = useArtworkTint(song ? String(song.id) : null, song ? artworkSourceUri(songArtworkSource(song)) : null);
-
-  if (!song) return null;
-
-  const liked = likes.data?.includes(song.id) ?? false;
+  const focused = useIsFocused();
+  const pulse = useBeatPulse(focused);
   const artwork = songArtworkSource(song);
-  const artworkSource =
-    artwork.kind === "node"
-      ? { uri: imageUrl(artwork.nodeId) }
-      : artwork.kind === "external"
-        ? { uri: artwork.url }
-        : PLACEHOLDER_ARTWORK;
-
+  const glow = useArtworkTint(String(song.id), artworkSourceUri(artwork));
+  const liked = likes.data?.includes(song.id) ?? false;
+  const cover = (
+    <ArtworkImage
+      source={artwork}
+      songId={song.id}
+      recyclingKey={String(song.id)}
+      size={ART}
+      borderRadius={11}
+      style={{ backgroundColor: tokens.muted }}
+    />
+  );
   const CastButton = getShellSlots().castButton;
   const artistsLine = formatArtists(song);
   // No iPhone o leitor abre como página, com navegação nativa.
   const openPlayer = () => {
     haptics.tap();
     if (Platform.OS === "ios") setPlayerMode("artwork");
+    if (onPress) return onPress();
     if (!openPlayerSheet()) router.push("/(player)/now-playing");
   };
 
@@ -141,15 +156,7 @@ export const MiniPlayer = ({ attachedTop = false }: { attachedTop?: boolean }) =
         {isDjClip(song) ? (
           <DjNowArtwork size={ART} />
         ) : (
-          <Image
-            alt=""
-            source={artworkSource}
-            placeholder={PLACEHOLDER_ARTWORK}
-            recyclingKey={String(song.id)}
-            transition={160}
-            style={{ width: ART, height: ART, borderRadius: 11, backgroundColor: tokens.muted }}
-            contentFit="cover"
-          />
+          onPress ? <Link.AppleZoom>{cover}</Link.AppleZoom> : cover
         )}
         <Reveal key={song.id} distance={9} duration={310} style={{ flex: 1, minWidth: 0, marginHorizontal: 12 }}>
           <Text
@@ -199,10 +206,8 @@ export const MiniPlayer = ({ attachedTop = false }: { attachedTop?: boolean }) =
         >
           {buffering && !hasOptimisticPlay() ? (
             <MusicSignal size={24} working />
-          ) : playing ? (
-            <PauseGlyph color={tokens.foreground} size={16} />
           ) : (
-            <PlayGlyph color={tokens.foreground} size={16} />
+            <PlaybackGlyph playing={playing} color={tokens.foreground} size={21} />
           )}
         </Pressable>
         {/* No iPhone, a fila fica a um toque e o gesto lateral muda de faixa. */}
@@ -230,7 +235,7 @@ export const MiniPlayer = ({ attachedTop = false }: { attachedTop?: boolean }) =
       </Pressable>
     </MiniPlayerSwipe>
   );
-};
+}
 
 const MiniProgress = ({ track, fill }: { track: string; fill: string }) => {
   const progress = usePillProgress();

@@ -33,10 +33,14 @@ import { useSearchPlaylists } from "@/api/queries/playlists";
 import { useSearchAlbums, useSearchSongs } from "@/api/queries/songs";
 import { useSearchPlayback } from "@/features/search/playback";
 import { SuggestionRow } from "@/features/search";
+import { useReducedMotion } from "@/ui/motion";
+import { SuggestionMotion, useInstantSuggestions } from "@/features/search/instant";
 import SourceSearch from "@/features/search/SourceSearch";
 import {
   albumHitRoute,
   buildSuggestions,
+  highlightedSuggestion,
+  suggestionKey,
   toAlbumHits,
   type SearchSuggestion,
 } from "@/features/search/results";
@@ -92,7 +96,7 @@ export const TopBarSearch = () => {
   const [text, setText] = useState(routeQuery ?? "");
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(false);
-  const [highlight, setHighlight] = useState(0);
+  const [selected, setSelected] = useState<string | null>(null);
 
   // Later URL changes sync in through adjust-state-during-render, the
   // repo's documented pattern for "a prop moved".
@@ -106,15 +110,17 @@ export const TopBarSearch = () => {
     }
   }
 
-  const term = useDebounced(text).trim();
+  const reduce = useReducedMotion();
+  const term = text.trim();
+  const typing = useDebounced(text).trim() !== term;
   const enabled = open && term.length > 0;
 
-  const songsQuery = useSearchSongs(term, enabled);
-  const artistsQuery = useSearchArtists(term, enabled);
-  const albumsQuery = useSearchAlbums(term, enabled);
-  const playlistsQuery = useSearchPlaylists(term, enabled);
+  const songsQuery = useSearchSongs(term, enabled && !typing);
+  const artistsQuery = useSearchArtists(term, enabled && !typing);
+  const albumsQuery = useSearchAlbums(term, enabled && !typing);
+  const playlistsQuery = useSearchPlaylists(term, enabled && !typing);
 
-  const suggestions: SearchSuggestion[] = useMemo(
+  const exact = useMemo(
     () =>
       enabled
         ? buildSuggestions({
@@ -127,12 +133,26 @@ export const TopBarSearch = () => {
     [enabled, songsQuery.data, artistsQuery.data, albumsQuery.data, playlistsQuery.data, term],
   );
 
+  const isLoading =
+    enabled &&
+    (typing || songsQuery.isLoading ||
+      artistsQuery.isLoading ||
+      albumsQuery.isLoading ||
+      playlistsQuery.isLoading);
+
+  const suggestions = useInstantSuggestions(term, exact, isLoading);
+  const highlight = highlightedSuggestion(suggestions, selected, isLoading && !exact.length);
+  const setHighlight = (index: number) => {
+    const hit = suggestions[index];
+    setSelected(hit ? suggestionKey(hit) : "all");
+  };
+
   // The keyboard cursor resets when the term changes - adjust-state-during-
   // render, the repo's documented pattern for "a prop/derivation moved".
   const [seenTerm, setSeenTerm] = useState(term);
   if (seenTerm !== term) {
     setSeenTerm(term);
-    setHighlight(0);
+    setSelected(null);
   }
 
   // Cmd/Ctrl+K lands here (searchFocus registry).
@@ -212,12 +232,12 @@ export const TopBarSearch = () => {
     }
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setHighlight((current) => Math.min(current + 1, rowCount - 1));
+      setHighlight(Math.min(highlight + 1, rowCount - 1));
       return;
     }
     if (event.key === "ArrowUp") {
       event.preventDefault();
-      setHighlight((current) => Math.max(current - 1, 0));
+      setHighlight(Math.max(highlight - 1, 0));
       return;
     }
     if (event.key === "Enter") {
@@ -227,13 +247,6 @@ export const TopBarSearch = () => {
       else openFullResults();
     }
   };
-
-  const isLoading =
-    enabled &&
-    (songsQuery.isLoading ||
-      artistsQuery.isLoading ||
-      albumsQuery.isLoading ||
-      playlistsQuery.isLoading);
 
   const showDropdown = open && term.length > 0;
   const seeAllIndex = suggestions.length;
@@ -246,7 +259,8 @@ export const TopBarSearch = () => {
       style={{
         position: "relative",
         width: "100%",
-        maxWidth: 520,
+        maxWidth: focused ? 560 : 520,
+        transition: reduce ? "none" : "max-width 190ms cubic-bezier(.2,.8,.25,1)",
         display: "flex",
         flexDirection: "column",
       }}
@@ -330,16 +344,15 @@ export const TopBarSearch = () => {
           <ScrollView bounces={false} keyboardShouldPersistTaps="handled">
             <SourceSearch term={text} compact />
             {suggestions.map((suggestion, index) => (
-              <View
-                key={`${suggestion.kind}:${index}`}
-                {...{ onMouseEnter: () => setHighlight(index) }}
-              >
-                <SuggestionRow
-                  suggestion={suggestion}
-                  highlighted={index === highlight}
-                  onSelect={() => activate(suggestion)}
-                />
-              </View>
+              <SuggestionMotion key={suggestionKey(suggestion)} index={index}>
+                <View {...{ onMouseEnter: () => setHighlight(index) }}>
+                  <SuggestionRow
+                    suggestion={suggestion}
+                    highlighted={index === highlight}
+                    onSelect={() => activate(suggestion)}
+                  />
+                </View>
+              </SuggestionMotion>
             ))}
             {suggestions.length === 0 ? (
               <Text

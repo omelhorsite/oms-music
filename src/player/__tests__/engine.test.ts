@@ -39,6 +39,37 @@ const urlFor = (ctx: ReturnType<typeof setup>, song: Song, node?: string): void 
 describe("transitions", () => {
   beforeEach(() => resetPlayerStore());
 
+  it("undo restores the exact queue without restarting audio or replacing the playlist", async () => {
+    const ctx = setup();
+    try {
+      const current = makeSong(2);
+      urlFor(ctx, current);
+      const context = { kind: "playlist", key: "9" } as const;
+      ctx.engine.setQueue([makeSong(1), current, current, makeSong(3)], 1, { context });
+      await flush();
+      ctx.player.emitLoaded(180);
+      ctx.engine.seek(45);
+      const before = playerStore.getState();
+      const plays = [...ctx.player.replaceLog];
+      ctx.engine.removeFromQueue(0);
+      const after = playerStore.getState();
+      expect(after.queueIndex).toBe(0);
+      expect(ctx.engine.undoQueueEdit(after, before)).toBe(true);
+      expect(ctx.engine.undoQueueEdit(after, before)).toBe(false);
+      await flush();
+      const final = playerStore.getState();
+      expect(final.queueOrder).toEqual(before.queueOrder);
+      expect(final.queueIndex).toBe(1);
+      expect(final.queueContext).toEqual(context);
+      expect(final.currentSong).toBe(current);
+      expect(ctx.player.replaceLog).toEqual(plays);
+      expect(ctx.player.playing).toBe(true);
+      expect(ctx.player.seekLog.at(-1)).toBe(45);
+    } finally {
+      ctx.engine.dispose();
+    }
+  });
+
   it("setQueue resolves the compressed node and autoplays", async () => {
     const ctx = setup();
     const s1 = makeSong(1);

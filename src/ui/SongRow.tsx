@@ -27,7 +27,7 @@ import { getTransport } from "@/contracts/transport";
 import { useLocale, useT } from "@/i18n";
 import { formatDate, formatElapsed } from "@/lib/dates";
 import { useTheme } from "@/theme/provider";
-import { LIKED_INK, RADIUS } from "@/theme/tokens";
+import { ACCENT, LIKED_INK, RADIUS } from "@/theme/tokens";
 import { foregroundWash, photoScrim } from "./uiTheme";
 import { haptics } from "@/lib/haptics";
 
@@ -162,23 +162,19 @@ const SongRowInner = ({
   // and an open menu keeps its `...` lit while the popover is up.
   const revealed = desktopShell && (hovered || focusWithin || menuOpen);
 
-  /** Touch path: no anchor, SongMenu keeps the bottom sheet. */
-  const openMenuSheet = (): void => {
-    setMenuAnchor(null);
-    setMenuOpen(true);
-  };
-  /** Pointer path: anchored popover at desktop widths (SongMenu decides). */
+  const next = extraActions?.find(action => action.id === "moveQueueNext");
+  const menuLabel = t("components.music.QueuePanel.moreOptions");
   const openMenuAt = (x: number, y: number): void => {
-    setMenuAnchor({ x, y });
+    // VoiceOver and keyboard activations can have no pointer coordinates.
+    setMenuAnchor(Number.isFinite(x) && Number.isFinite(y) && (x !== 0 || y !== 0) ? { x, y } : null);
     setMenuOpen(true);
   };
   const openMenuFromPress = (event: GestureResponderEvent): void => {
+    event.stopPropagation();
     const { pageX, pageY } = event.nativeEvent;
-    if (desktopShell && typeof pageX === "number" && typeof pageY === "number") {
-      openMenuAt(pageX, pageY);
-    } else {
-      openMenuSheet();
-    }
+    const pointer = event.nativeEvent as typeof event.nativeEvent & { clientX?: number; clientY?: number };
+    if (Platform.OS === "web") openMenuAt(pointer.clientX ?? pageX - window.scrollX, pointer.clientY ?? pageY - window.scrollY);
+    else openMenuAt(pageX, pageY);
   };
 
   const gate = songTableColumnGate(width, desktopShell);
@@ -208,7 +204,7 @@ const SongRowInner = ({
     !(c === "album" && !gate.album) &&
     !(c === "addedAt" && !gate.addedAt) &&
     !(c === "index" && panelGate.panel) &&
-    !(c === "duration" && !panelGate.duration);
+    !(c === "duration" && (!panelGate.duration || (!!next && width < 510)));
 
   const artistsLine = formatArtists(song) || t("components.music.SongRow.unknownArtist");
   const proposerSuffix = song.jam_proposer ? ` · @${song.jam_proposer.handle}` : "";
@@ -220,15 +216,23 @@ const SongRowInner = ({
         onPress={onPlay}
         // O áudio começa a ser pedido no toque, não no levantar do dedo.
         onPressIn={() => getTransport().warm?.(song)}
-        onLongPress={() => {
+        onLongPress={(event) => {
           haptics.press();
-          openMenuSheet();
+          openMenuFromPress(event);
         }}
         delayLongPress={380}
         onHoverIn={() => setHovered(true)}
         onHoverOut={() => setHovered(false)}
         accessibilityRole={cardPressRole}
         accessibilityLabel={song.title}
+        accessibilityActions={[
+          { name: "options", label: menuLabel },
+          ...(next && !next.disabled ? [{ name: next.id, label: t(next.labelKey) }] : []),
+        ]}
+        onAccessibilityAction={({ nativeEvent }) => {
+          if (nativeEvent.actionName === "options") openMenuAt(0, 0);
+          if (nativeEvent.actionName === next?.id && !next.disabled) next.onPress();
+        }}
         {...cardKeyProps(onPlay)}
         {...cardFocusProps(
           () => setFocusWithin(true),
@@ -236,9 +240,7 @@ const SongRowInner = ({
         )}
         {...(desktopShell
           ? // Right-click opens the anchored popover, but ONLY on the desktop
-            // shell: below 900px the frozen mobile web shell keeps the
-            // browser's native context menu (the sheet stays reachable via
-            // long-press and the ... button), so we must not preventDefault.
+            // shell. Touch users have long-press and the ... button.
             cardContextMenuProps((event) => {
               event.preventDefault();
               openMenuAt(event.clientX, event.clientY);
@@ -499,17 +501,43 @@ const SongRowInner = ({
             </Pressable>
           ) : null}
           {desktopShell ? dragHandle : null}
+          {next ? (
+            <Pressable
+              onPress={(event) => {
+                event.stopPropagation();
+                if (!next.disabled) next.onPress();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`${t(next.labelKey)} · ${song.title}`}
+              disabled={next.disabled}
+              accessibilityState={{ disabled: next.disabled }}
+              style={({ pressed }) => ({
+                width: 44,
+                height: 44,
+                alignItems: "center",
+                justifyContent: "center",
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <View style={{
+                width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 16,
+                backgroundColor: next.disabled ? "transparent" : `${ACCENT[scheme].ink}19`,
+              }}>
+                <Icon name={next.disabled ? "check" : "arrow-up-to-line"} size={17} color={ACCENT[scheme].ink} />
+              </View>
+            </Pressable>
+          ) : null}
           <Pressable
             onPress={openMenuFromPress}
             accessibilityRole="button"
-            accessibilityLabel={t("components.music.ActionBar.more")}
-            hitSlop={8}
+            accessibilityLabel={`${menuLabel} · ${song.title}`}
+            hitSlop={next ? 0 : 6}
             style={({ pressed }) => ({
-              width: 32,
-              height: 32,
+              width: next ? 44 : 32,
+              height: next ? 44 : 32,
               alignItems: "center",
               justifyContent: "center",
-              opacity: !desktopShell || revealed ? (pressed ? 0.6 : 1) : 0,
+              opacity: next || !desktopShell || revealed ? (pressed ? 0.6 : 1) : 0,
             })}
           >
             <Icon name="more-horizontal" size={18} color={tokens.mutedForeground} />
@@ -524,6 +552,7 @@ const SongRowInner = ({
           context={{
             song,
             surface,
+            isCurrentOccurrence: surface === "queue" ? isCurrent : undefined,
             surfaceExtras: extraActions,
             onPlay,
           }}

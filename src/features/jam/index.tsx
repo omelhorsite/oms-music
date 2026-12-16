@@ -36,6 +36,8 @@ import { jamStore, selectIsHost, useJamStore } from "@/jam/store";
 import { artistNamesLine } from "@/social/display";
 import { useTheme } from "@/theme/provider";
 import { ArtworkImage, ConfirmDialog, FilterPills, Icon } from "@/ui";
+import { EndJam } from "./EndJam";
+import { VoteCount } from "./JamBar";
 import { PressableScale } from "@/ui/motion";
 import {
   ListRow,
@@ -184,6 +186,7 @@ export default function JamScreen({ embedded = false }: { embedded?: boolean } =
   const topPadding = embedded ? 4 : shellTopPadding;
   const myId = useSessionStore((s) => s.user?.id ?? null);
   const jam = useJamStore((s) => s.jam);
+  const votes = useJamStore((s) => s.skipVotes);
   const isHost = useJamStore(selectIsHost);
   const [invited, setInvited] = useState<readonly UserId[]>([]);
   const [confirmEnd, setConfirmEnd] = useState(false);
@@ -388,6 +391,12 @@ export default function JamScreen({ embedded = false }: { embedded?: boolean } =
           ) : null}
 
           <JamRules jam={jam} isHost={isHost} />
+          {votes && votes.count > 0 && (
+            <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: gutter, alignItems: "center" }}>
+              <Text style={[pageType.meta, { color: tokens.mutedForeground }]}>{t("native.jam.skipTally")}</Text>
+              <VoteCount key={votes.count} {...votes} />
+            </View>
+          )}
           <JamUpcoming onModerate={setModerate} />
 
           <SectionLabel title={t(`${PANEL}.membersCount`, { count: jam.members.length })} />
@@ -418,18 +427,13 @@ export default function JamScreen({ embedded = false }: { embedded?: boolean } =
           {inviteList}
 
           <View style={{ marginTop: 28 }}>
-            <ListRow
-              destructive
-              icon="x"
-              last
-              disabled={busy}
-              title={t(isHost ? `${PANEL}.endJam` : `${PANEL}.leaveJam`)}
-              onPress={() => {
-                haptics.press();
-                if (isHost) setConfirmEnd(true);
-                else void run(() => jamLeave());
-              }}
-            />
+            {isHost ? (
+              <EndJam key={jam.id} label={t(`${PANEL}.endJam`)} busy={busy}
+                ask={() => setConfirmEnd(true)} end={() => void run(() => jamEnd())} />
+            ) : (
+              <ListRow destructive icon="x" last disabled={busy} title={t(`${PANEL}.leaveJam`)}
+                onPress={() => { haptics.press(); void run(() => jamLeave()); }} />
+            )}
           </View>
         </>
       )}

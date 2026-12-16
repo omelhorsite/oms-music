@@ -22,15 +22,14 @@
  *    owns them;
  *  - drag on the grip reorders «A seguir» through
  *    `reorderQueue(fromVisible, toVisible)`;
- *  - removing offers «Desfazer», which re-adds the song and moves it back to
- *    its visible index (only while the queue is still the one it left).
+ *  - edits offer «Desfazer», restoring the original occurrences, pins and cursor.
  *
  * The quartet is read through `remote/mirror`: while controlling another
  * device this list IS the remote queue, which is also the list the visible
  * indices in every callback refer to server-side (FR-109).
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Pressable, Text, View } from "react-native";
+import React, { useCallback, useMemo, useState } from "react";
+import { Pressable, Text, View } from "react-native";
 import { useRouter, type Href } from "expo-router";
 import { useDiscoveryCopy } from "@/features/discovery/copy";
 import { closePlayerSheet } from "./sheet/sheetStore";
@@ -42,24 +41,22 @@ import { isDjClip, type Song } from "@/domain/song";
 import { useT } from "@/i18n";
 import { useJamStore } from "@/jam/store";
 import { getRecentCollections } from "@/lib/recentCollections";
-import { getPlaybackView, usePlaybackView } from "@/remote/mirror";
+import { usePlaybackView } from "@/remote/mirror";
 import { useTheme } from "@/theme/provider";
 import { EmptyState, Icon, SongRow, SongTable, type IconName } from "@/ui";
 import { DjQueue } from "@/features/dj/DjQueue";
 import { useDjStation } from "@/features/dj/station";
 import { pageType, useGutter } from "@/ui/page";
+import { useQueueEdits } from "./useQueueEdits";
 import { haptics } from "@/lib/haptics";
 import {
   hoursMinutes,
   recentHistory,
   remainingSeconds,
-  removedEntry,
   splitQueue,
-  undoPlan,
   upcomingToVisible,
   visibleQueue,
   type QueueSections,
-  type RemovedEntry,
 } from "./queueSections";
 
 const QP = "components.music.QueuePanel";
@@ -68,8 +65,6 @@ const NP = "components.music.NowPlayingSheet";
 
 /** Quantas «Já ouvidas» se montam (fora da lista virtualizada). */
 const HISTORY_LIMIT = 50;
-/** Quanto tempo o «Desfazer» fica à espera. */
-const UNDO_MS = 6000;
 
 /** Web parity (BottomBar.handleLoopModeClick): None -> All -> One -> None. */
 const nextLoopMode = (mode: LoopMode): LoopMode =>
@@ -221,8 +216,7 @@ export default function QueueBody() {
   const likedIds = useLikedIds();
   const source = useQueueSource();
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [removed, setRemoved] = useState<RemovedEntry | null>(null);
-  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { edit, undo, message, following, motion } = useQueueEdits({ queue, queueIndex, queueOrder, shuffle });
   // As linhas fora da tabela («Agora», «Já ouvidas») alinham com as dela.
   const rowInset = Math.max(0, useGutter() - 12);
 
@@ -233,48 +227,17 @@ export default function QueueBody() {
   );
   const likedSet = useMemo(() => new Set(likedIds.data ?? []), [likedIds.data]);
 
-  useEffect(
-    () => () => {
-      if (undoTimer.current) clearTimeout(undoTimer.current);
-    },
-    [],
-  );
-
-  const removeAt = useCallback(
-    (song: Song, visibleIndex: number) => {
-      const entry = removedEntry(song, visibleIndex, sections.total);
-      getTransport().removeFromQueue(visibleIndex);
-      setRemoved(entry);
-      if (undoTimer.current) clearTimeout(undoTimer.current);
-      undoTimer.current = setTimeout(() => setRemoved(null), UNDO_MS);
-      AccessibilityInfo.announceForAccessibility(t(`${K}.queueRemoved`, { title: song.title }));
-    },
-    [sections.total, t],
-  );
-
-  const undoRemove = useCallback(() => {
-    if (!removed) return;
-    if (undoTimer.current) clearTimeout(undoTimer.current);
-    setRemoved(null);
-    // Lido na hora, não do render: o comando anterior pode já ter mudado a fila.
-    const plan = undoPlan(removed, getPlaybackView().queueOrder.length);
-    if (!plan) return;
-    haptics.select();
-    const transport = getTransport();
-    transport.addToQueue(plan.add);
-    transport.reorderQueue(plan.from, plan.to);
-  }, [removed]);
-
   const currentIndex = sections.current?.visibleIndex ?? -1;
   const removeAction = useCallback(
     (song: Song, visibleIndex: number): SongMenuItem => ({
       id: "removeFromQueue",
-      labelKey: `${QP}.remove`,
-      icon: "x",
-      disabled: visibleIndex === currentIndex || !!song.jam_song || isDjClip(song),
-      onPress: () => removeAt(song, visibleIndex),
+      labelKey: `${QP}.removeTrack`,
+      icon: "trash",
+      destructive: true,
+      disabled: following || visibleIndex === currentIndex || !!song.jam_song || isDjClip(song),
+      onPress: () => edit(visibleIndex, null),
     }),
-    [removeAt, currentIndex],
+    [edit, currentIndex, following],
   );
 
   const playVisible = useCallback(
@@ -289,8 +252,29 @@ export default function QueueBody() {
   );
 
   const upcomingActions = useCallback(
-    (song: Song, i: number): SongMenuItem[] => [removeAction(song, upcomingToVisible(sections, i))],
-    [removeAction, sections],
+    (song: Song, i: number): SongMenuItem[] => {
+      const from = upcomingToVisible(sections, i);
+      const remove = removeAction(song, from);
+      if (remove.disabled) return [];
+      return [
+        {
+          id: "moveQueueNext",
+          labelKey: i === 0 ? `${QP}.alreadyNext` : "components.music.SongCard.playNext",
+          icon: i === 0 ? "check" : "arrow-up-to-line",
+          disabled: i === 0,
+          onPress: () => edit(from, sections.upcomingStart),
+        },
+        {
+          id: "moveQueueLast",
+          labelKey: `${QP}.moveLast`,
+          icon: "arrow-down-to-line",
+          disabled: from === sections.total - 1,
+          onPress: () => edit(from, sections.total - 1),
+        },
+        remove,
+      ];
+    },
+    [edit, removeAction, sections],
   );
   const onPlayUpcoming = useCallback(
     (_song: Song, i: number) => playVisible(upcomingToVisible(sections, i)),
@@ -298,8 +282,8 @@ export default function QueueBody() {
   );
   const onReorderUpcoming = useCallback(
     (from: number, to: number) =>
-      getTransport().reorderQueue(upcomingToVisible(sections, from), upcomingToVisible(sections, to)),
-    [sections],
+      edit(upcomingToVisible(sections, from), upcomingToVisible(sections, to), false),
+    [edit, sections],
   );
 
   const current = sections.current;
@@ -473,10 +457,11 @@ export default function QueueBody() {
         }
         onPlay={onPlayUpcoming}
         extraActionsFor={upcomingActions}
-        onReorder={onReorderUpcoming}
-        contentBottomPadding={removed ? 80 : 24}
+        onReorder={following ? undefined : onReorderUpcoming}
+        rowMotion={motion}
+        contentBottomPadding={message ? 80 : 24}
       />
-      {removed ? (
+      {message ? (
         <View
           accessibilityLiveRegion="polite"
           style={{
@@ -497,12 +482,12 @@ export default function QueueBody() {
           }}
         >
           <Text numberOfLines={1} style={[pageType.meta, { color: tokens.foreground, flex: 1 }]}>
-            {t(`${K}.queueRemoved`, { title: removed.song.title })}
+            {message}
           </Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t(`${K}.queueUndo`)}
-            onPress={undoRemove}
+            onPress={undo}
             hitSlop={6}
             style={({ pressed }) => ({
               minHeight: 44,

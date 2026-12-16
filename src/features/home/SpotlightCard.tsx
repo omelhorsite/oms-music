@@ -12,6 +12,7 @@ import { albumRoute } from "@/lib/routes";
 import { getPlaybackView, usePlaybackView } from "@/remote/mirror";
 import { BRAND_LOGO } from "@/theme/tokens";
 import { ArtworkImage, Icon, useContainerWidth } from "@/ui";
+import { PlaybackGlyph } from "@/ui/PlaybackGlyph";
 import { PressableScale, Reveal, useTween } from "@/ui/motion";
 import { useGutter } from "@/ui/page";
 import { gradientBackground, linearGradient } from "@/ui/uiTheme";
@@ -98,7 +99,7 @@ function Spotlight({ album, change }: { album: SpotlightAlbum; change?: () => vo
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           <PressableScale accessibilityRole="button" accessibilityLabel={action} disabled={busy}
             onPress={() => void play()} style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 44, paddingHorizontal: 17, backgroundColor: BRAND_LOGO, borderRadius: 24 }}>
-            {busy ? <ActivityIndicator size="small" color="#201825" /> : <Icon name={same && playing ? "pause" : "play"} color="#201825" size={17} filled />}
+            {busy ? <ActivityIndicator size="small" color="#201825" /> : <PlaybackGlyph playing={same && playing} color="#201825" size={17} />}
             <Text style={{ color: "#201825", fontWeight: "700" }}>{action}</Text>
           </PressableScale>
           {change ? <PressableScale accessibilityRole="button" accessibilityLabel={t("native.home.swap")} onPress={change}

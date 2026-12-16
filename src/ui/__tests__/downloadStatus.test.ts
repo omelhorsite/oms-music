@@ -5,6 +5,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import {
+  collectionDownloadFraction,
+  collectionDownloadSnapshot,
   getDownloadStatusReader,
   setDownloadStatusReader,
   summarizeDownloads,
@@ -101,5 +103,30 @@ describe("summarizeDownloads (collection X de Y)", () => {
     });
     expect(summarizeDownloads([7, 8])).toEqual({ total: 2, done: 2, pending: 0, error: 0 });
     expect(summarizeDownloads([])).toEqual({ total: 0, done: 0, pending: 0, error: 0 });
+  });
+});
+
+describe("collection download button", () => {
+  const read = {
+    getStatus: (id: number | string): SongDownloadStatus =>
+      id === 1 ? "done" : id === 2 ? "downloading" : id === 3 ? "error" : "queued",
+    getProgress: () => 0.5,
+  };
+  const fraction = (ids: number[], count: number) =>
+    collectionDownloadFraction(collectionDownloadSnapshot(ids, count, read), read);
+  test("includes partial progress, errors and tracks on pages still loading", () => {
+    expect(fraction([1, 2, 3, 4], 6)).toBe(0.25);
+    expect(fraction([1, 2], 1)).toBe(0.75);
+    expect(fraction([1], 1)).toBe(1);
+  });
+  test("failed, queued and unloaded tracks do not offer to cancel a transfer", () => {
+    expect(collectionDownloadSnapshot([1, 3, 4], 20, read)).toEqual({ done: 1, active: [], errors: 1, total: 20 });
+  });
+  test("only a committed file can complete the ring", () => {
+    const state = collectionDownloadSnapshot([2], 1, read);
+    const last = (n: number) => collectionDownloadFraction(state, { getProgress: () => n });
+    expect(last(1)).toBeLessThan(1);
+    expect(last(NaN)).toBe(0);
+    expect(last(-1)).toBe(0);
   });
 });

@@ -22,6 +22,7 @@
 import { onAccountChange } from "@/lib/accountScope";
 import React, { memo, useCallback, useMemo, useRef, useState } from "react";
 import {
+  Animated,
   Keyboard,
   Pressable,
   ScrollView,
@@ -79,7 +80,9 @@ import {
   SongRow,
   useDesktopShell,
 } from "@/ui";
-import { PressableScale, Reveal } from "@/ui/motion";
+import { PressableScale, Reveal, useTween } from "@/ui/motion";
+import { SkeletonHandoff } from "@/ui/skeletons";
+import { SuggestionMotion, useInstantSuggestions } from "./instant";
 import {
   ListRow,
   ListSkeleton,
@@ -92,6 +95,7 @@ import {
 import {
   albumHitRoute,
   buildSuggestions,
+  suggestionKey,
   deriveArtistEntries,
   pickTopResult,
   resolveSearchView,
@@ -507,6 +511,8 @@ export default function SearchScreen() {
    */
   const desktopShell = useDesktopShell();
 
+  const [focused, setFocused] = useState(false);
+  const expansion = useTween(focused ? 1.035 : 1, { duration: 185 });
   const [input, setInput] = useState(params.query ?? "");
   const [submitted, setSubmitted] = useState<string | null>(
     params.query ?? null,
@@ -531,7 +537,7 @@ export default function SearchScreen() {
   }
 
   const term = (
-    desktopShell ? (routeQuery ?? "") : (submitted ?? debounced)
+    desktopShell ? (routeQuery ?? "") : (submitted ?? input)
   ).trim();
   const enabled = term.length > 0;
   /** Página completa vs sugestões; no computador é sempre a completa. */
@@ -540,10 +546,10 @@ export default function SearchScreen() {
   const typing =
     !desktopShell && submitted === null && input.trim() !== debounced.trim();
 
-  const songsQuery = useSearchSongs(term, enabled);
-  const artistsQuery = useSearchArtists(term, enabled);
-  const albumsQuery = useSearchAlbums(term, enabled);
-  const playlistsQuery = useSearchPlaylists(term, enabled);
+  const songsQuery = useSearchSongs(term, enabled && !typing);
+  const artistsQuery = useSearchArtists(term, enabled && !typing);
+  const albumsQuery = useSearchAlbums(term, enabled && !typing);
+  const playlistsQuery = useSearchPlaylists(term, enabled && !typing);
   const likedIdsQuery = useLikedIds();
 
   const currentSongId = usePlaybackView((v) => v.song?.id ?? null);
@@ -620,13 +626,15 @@ export default function SearchScreen() {
     [enabled, filter, songs, directArtists, artists, albums, playlists],
   );
 
-  const suggestions = useMemo(
+  const exact = useMemo(
     () =>
       enabled
         ? buildSuggestions({ songs, directArtists, albums, playlists })
         : [],
     [enabled, songs, directArtists, albums, playlists],
   );
+
+  const suggestions = useInstantSuggestions(term, exact, typing || isLoading);
 
   const submit = (value: string): void => {
     const trimmed = value.trim();
@@ -727,13 +735,22 @@ export default function SearchScreen() {
         marginTop: 12,
         paddingHorizontal: 14,
         height: 48,
-        borderRadius: 10,
-        backgroundColor: tokens.secondary,
       }}
     >
-      <Icon name="search" size={18} color={tokens.mutedForeground} />
+      <Animated.View
+        pointerEvents="none"
+        style={{
+          position: "absolute", left: 0, right: 0, top: 0, bottom: 0,
+          borderRadius: 10, backgroundColor: tokens.secondary,
+          borderWidth: 1, borderColor: focused ? tokens.ring : "transparent",
+          transform: [{ scaleX: expansion }],
+        }}
+      />
+      <Icon name="search" size={18} color={focused ? tokens.foreground : tokens.mutedForeground} />
       <TextInput
         value={input}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         onChangeText={(value) => {
           setInput(value);
           if (submitted !== null) setSubmitted(null);
@@ -816,45 +833,37 @@ export default function SearchScreen() {
       />
     );
   } else if (!fullResults) {
-    body =
-      (isLoading || typing) && suggestions.length === 0 ? (
-        <View style={{ paddingTop: 12 }}>
-          <PageState loading skeleton={<ListSkeleton rows={6} />} />
-        </View>
-      ) : !isLoading && suggestions.length === 0 ? (
-        <PageState
-          loading={false}
-          empty
-          emptyIcon="search"
-          emptyText={noResultsText}
-        />
-      ) : (
-        <View style={{ paddingTop: 12 }}>
-          {suggestions.map((suggestion, i) => (
-            <Reveal
-              key={`${suggestion.kind}-${i}`}
-              order={i}
-              step={25}
-              distance={6}
-            >
-              <SuggestionRow
-                suggestion={suggestion}
-                inset={gutter}
-                onSelect={() => activate(suggestion)}
+    body = (
+      <View style={{ paddingTop: 12 }}>
+        <SkeletonHandoff
+          loading={(isLoading || typing) && suggestions.length === 0}
+          skeleton={<PageState loading skeleton={<ListSkeleton rows={6} />} />}
+        >
+          {!suggestions.length ? (
+            <PageState loading={false} empty emptyIcon="search" emptyText={noResultsText} />
+          ) : (
+            <>
+              {suggestions.map((suggestion, index) => (
+                <SuggestionMotion key={suggestionKey(suggestion)} index={index}>
+                  <SuggestionRow
+                    suggestion={suggestion}
+                    inset={gutter}
+                    onSelect={() => activate(suggestion)}
+                  />
+                </SuggestionMotion>
+              ))}
+              <ListRow
+                icon="search"
+                title={t("components.music.MusicSearchInput.seeAllResults", { query: term })}
+                chevron
+                last
+                onPress={() => submit(input)}
               />
-            </Reveal>
-          ))}
-          <ListRow
-            icon="search"
-            title={t("components.music.MusicSearchInput.seeAllResults", {
-              query: term,
-            })}
-            chevron
-            last
-            onPress={() => submit(input)}
-          />
-        </View>
-      );
+            </>
+          )}
+        </SkeletonHandoff>
+      </View>
+    );
   } else {
     const all = filter === "all";
     const wideRows = filter === "songs";
@@ -896,28 +905,9 @@ export default function SearchScreen() {
       filter === "all"
         ? noResultsText
         : t(EMPTY_LABEL[filter], { query: term });
-    body = (
+    const sections = (
       <>
-        <FilterPills
-          pills={FILTERS.map((key) => ({
-            key,
-            label: t(
-              `components.music.Search.filter${key[0].toUpperCase()}${key.slice(1)}`,
-            ),
-          }))}
-          activeKey={filter}
-          onChange={(key) => pickFilter(key as SearchFilter)}
-          contentPaddingHorizontal={gutter}
-          style={{ flexGrow: 0, marginTop: 8 }}
-        />
-
-        {searchView.status === "loading" ? (
-          <PageState
-            loading
-            onRetry={() => retryKinds(ALL_KINDS)}
-            skeleton={<ResultsSkeleton />}
-          />
-        ) : searchView.status === "error" ? (
+        {searchView.status === "error" ? (
           <ErrorState
             text={failedText}
             onRetry={() => retryKinds(searchView.kinds)}
@@ -1087,6 +1077,29 @@ export default function SearchScreen() {
             }}
           />
         ) : null}
+      </>
+    );
+    body = (
+      <>
+        <FilterPills
+          pills={FILTERS.map((key) => ({
+            key,
+            label: t(
+              `components.music.Search.filter${key[0].toUpperCase()}${key.slice(1)}`,
+            ),
+          }))}
+          activeKey={filter}
+          onChange={(key) => pickFilter(key as SearchFilter)}
+          contentPaddingHorizontal={gutter}
+          style={{ flexGrow: 0, marginTop: 8 }}
+        />
+
+        <SkeletonHandoff
+          loading={searchView.status === "loading"}
+          skeleton={<PageState loading onRetry={() => retryKinds(ALL_KINDS)} skeleton={<ResultsSkeleton />} />}
+        >
+          {sections}
+        </SkeletonHandoff>
       </>
     );
   }

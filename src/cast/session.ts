@@ -392,6 +392,11 @@ export const createCastTransportDecorator =
         inner.reorderQueue(fromVisible, toVisible);
         queueEdited();
       },
+      undoQueueEdit: (expected, before) => {
+        if (!inner.undoQueueEdit?.(expected, before)) return false;
+        queueEdited();
+        return true;
+      },
       setShuffle: (on: boolean) => {
         inner.setShuffle(on);
         queueEdited();

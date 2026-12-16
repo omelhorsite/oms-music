@@ -27,7 +27,7 @@ import { useTheme } from "@/theme/provider";
 import { statusInkFor } from "@/theme/scheme";
 import { RADIUS } from "@/theme/tokens";
 import { Icon, Skeleton, type IconName } from "@/ui";
-import { Reveal, useTween } from "@/ui/motion";
+import { Reveal, useTween, useReducedMotion } from "@/ui/motion";
 import { PageTitle, WaitHint, useGutter } from "@/ui/page";
 
 export const useApiErrorMessage = (): ((error: unknown) => string) => {
@@ -190,13 +190,25 @@ export const SwitchRow = ({
   first?: boolean;
 }) => {
   const { tokens } = useTheme();
+  const reduce = useReducedMotion();
+  const [press] = useState(() => new Animated.Value(0));
+  const squeeze = (toValue: number) => {
+    if (!toValue || (!reduce && !disabled)) Animated.timing(press, { toValue, duration: toValue ? 85 : 160, useNativeDriver: true }).start();
+  };
   return (
     <SettingsRow
       label={label}
       detail={detail}
       first={first}
       trailing={
+        <Animated.View
+          onTouchStart={() => squeeze(1)} onTouchEnd={() => squeeze(0)} onTouchCancel={() => squeeze(0)}
+          style={reduce ? undefined : { transform: [
+            { scaleX: press.interpolate({ inputRange: [0, 1], outputRange: [1, 1.055] }) },
+            { scaleY: press.interpolate({ inputRange: [0, 1], outputRange: [1, 0.91] }) },
+          ] }}>
         <Switch
+          accessibilityLabel={label}
           value={value}
           onValueChange={(next) => {
             haptics.select();
@@ -205,6 +217,7 @@ export const SwitchRow = ({
           disabled={disabled}
           {...switchColors(tokens, value)}
         />
+        </Animated.View>
       }
     />
   );
