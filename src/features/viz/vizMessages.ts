@@ -27,25 +27,27 @@ export const vizSong = (song: Song | null): VizSong | null =>
  * posição nos tiques do motor (4 Hz), por isso a hora certa é a do momento
  * em que o valor MUDOU, não a de agora: guardada aqui por quem segue.
  */
-let measured = { song: "", pos: 0, at: 0 };
+let measured = { song: "", pos: 0, at: 0, playing: false, rate: 1 };
 
 export const noteTick = (): void => {
   const v = getPlaybackView();
   const song = String(v.song?.id ?? "");
-  if (song !== measured.song || v.position !== measured.pos) measured = { song, pos: v.position, at: Date.now() };
+  if (song !== measured.song || v.position !== measured.pos || v.playing !== measured.playing || v.rate !== measured.rate) {
+    measured = { song, pos: v.position, at: Date.now(), playing: v.playing, rate: v.rate };
+  }
 };
 
 /** A posição agora, estimada a partir do último tique (para os pulsos na app). */
 export const estimatedPosition = (): number => {
   const v = getPlaybackView();
   noteTick();
-  return measured.pos + (v.playing ? (Date.now() - measured.at) / 1000 : 0);
+  return measured.pos + (v.playing ? v.rate * Math.min(2.5, (Date.now() - measured.at) / 1000) : 0);
 };
 
 export const stateMessage = (): ToViz => {
   const v = getPlaybackView();
   noteTick();
-  return { type: "state", song: vizSong(v.song), playing: v.playing, position: measured.pos, at: measured.at };
+  return { type: "state", song: vizSong(v.song), playing: v.playing, position: measured.pos, rate: v.rate, at: measured.at };
 };
 
 /**
@@ -61,7 +63,7 @@ export const followPlayback = (send: (msg: ToViz) => void): (() => void) => {
   let lastSent = 0;
   const push = (force = false) => {
     const v = getPlaybackView();
-    const key = `${v.song?.id ?? ""}|${v.playing}`;
+    const key = `${v.song?.id ?? ""}|${v.playing}|${v.rate}`;
     const now = Date.now();
     if (force || key !== lastKey || now - lastSent >= RESYNC_MS) {
       lastKey = key;
@@ -70,9 +72,15 @@ export const followPlayback = (send: (msg: ToViz) => void): (() => void) => {
     }
   };
   push(true);
+  let previous = measured;
   const unsub = subscribePlaybackView(() => {
+    const now = Date.now();
+    const expected = previous.pos + (previous.playing ? previous.rate * (now - previous.at) / 1000 : 0);
+    const pos = getPlaybackView().position;
+    const jumped = pos !== previous.pos && Math.abs(pos - expected) > 0.4;
     noteTick();
-    push();
+    previous = measured;
+    push(jumped);
   });
   const id = setInterval(() => push(), RESYNC_MS);
   return () => {

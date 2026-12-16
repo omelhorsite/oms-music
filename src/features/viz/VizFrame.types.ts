@@ -7,6 +7,7 @@ export interface VizFrameProps {
   chaos?: boolean;
   fx?: Partial<VizFx>;
   paused?: boolean;
+  videoBehind?: boolean;
   /** A letra por cima: sempre, às vezes, nunca. */
   lyrics?: LyricsMode;
   selection?: SceneSelection;

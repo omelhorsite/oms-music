@@ -72,6 +72,7 @@ export const useVizDriver = (send: (msg: ToViz) => void, props: VizFrameProps) =
       scene,
       chaos,
       fx: JSON.parse(fxKey),
+      videoBehind: props.videoBehind,
       paused,
       reduceMotion,
       lyrics,
@@ -81,7 +82,7 @@ export const useVizDriver = (send: (msg: ToViz) => void, props: VizFrameProps) =
       cycleOnTrack,
       lyricsDelayMs,
     });
-  }, [ready, mode, scene, chaos, fxKey, paused, reduceMotion, lyrics, selection, favKey, banKey, cycleOnTrack, lyricsDelayMs]);
+  }, [ready, mode, scene, chaos, fxKey, paused, props.videoBehind, reduceMotion, lyrics, selection, favKey, banKey, cycleOnTrack, lyricsDelayMs]);
 
   // A letra (palavra a palavra quando o servidor a tem; com "tradução"
   // ligada, as linhas traduzidas), só no ecrã inteiro.

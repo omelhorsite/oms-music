@@ -301,6 +301,7 @@ export default function VisualizerScreen() {
         favorites={prefs.favorites}
         banned={prefs.banned}
         cycleOnTrack
+        videoBehind={videoLayer?.mode === "behind"}
         paused={videoLayer?.mode === "instead"}
         onMessage={(m) => {
           if (m.type === "scene") setScene({ id: m.name, label: m.label });
@@ -309,7 +310,6 @@ export default function VisualizerScreen() {
         style={[
           { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
           videoLayer?.mode === "instead" ? { opacity: 0 } : null,
-          videoLayer?.mode === "behind" ? ({ opacity: 0.55, ...(Platform.OS === "web" ? { mixBlendMode: "screen" } : null) } as object) : null,
         ]}
       />
       {/* A camada de toque por cima da cena: deslizar muda, tocar mostra os comandos. */}

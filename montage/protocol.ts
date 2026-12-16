@@ -21,7 +21,7 @@ export interface MontageSpec {
 }
 
 export type ToMontage =
-  | { type: "state"; playing: boolean; position: number; at: number }
+  | { type: "state"; playing: boolean; position: number; rate?: number; at: number }
   | { type: "analysis"; songId: string; duration: number | null; data: VizAnalysis | null }
   | { type: "montage"; spec: MontageSpec | null }
   | { type: "config"; reduceMotion?: boolean; paused?: boolean };

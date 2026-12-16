@@ -4,38 +4,17 @@
  * do visualizador), a análise da música e a montagem.
  */
 import { useEffect, useRef, useState } from "react";
-import { getPlaybackView, subscribePlaybackView, usePlaybackView } from "@/remote/mirror";
+import { usePlaybackView } from "@/remote/mirror";
 import { useReducedMotion } from "@/ui/motion";
 import type { FromMontage, MontageSpec, ToMontage } from "../../../montage/protocol";
 import { useSongAnalysis } from "../viz/analysis";
-import { noteTick, stateMessage } from "../viz/vizMessages";
+import { followPlayback } from "../viz/vizMessages";
 
-/** O estado da reprodução quando muda e de 2 em 2 s (o motor interpola). */
-const followState = (send: (m: ToMontage) => void): (() => void) => {
-  let lastKey = "";
-  let lastSent = 0;
-  const push = (force = false) => {
-    const v = getPlaybackView();
-    const key = `${v.song?.id ?? ""}|${v.playing}`;
-    const now = Date.now();
-    if (force || key !== lastKey || now - lastSent >= 1000) {
-      lastKey = key;
-      lastSent = now;
-      const m = stateMessage();
-      if (m.type === "state") send({ type: "state", playing: m.playing, position: m.position, at: m.at });
-    }
-  };
-  push(true);
-  const unsub = subscribePlaybackView(() => {
-    noteTick();
-    push();
+// Same anchor, rate and seek detection as the lyric clock.
+const followState = (send: (m: ToMontage) => void) =>
+  followPlayback((m) => {
+    if (m.type === "state") send({ type: "state", playing: m.playing, position: m.position, rate: m.rate, at: m.at });
   });
-  const id = setInterval(() => push(), 1000);
-  return () => {
-    unsub();
-    clearInterval(id);
-  };
-};
 
 export const useMontageDriver = (send: (msg: ToMontage) => void, spec: MontageSpec | null, onMessage?: (m: FromMontage) => void) => {
   const [ready, setReady] = useState(false);
