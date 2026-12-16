@@ -45,8 +45,11 @@ OMS_PAID_TEAM=1 CI=1 bunx expo prebuild -p ios --no-install >/dev/null
 echo "» pod install"
 # O gem json-3.0.2 em ~/.local/share/gem parte o CocoaPods do brew
 # (unknown keyword: quirks_mode): usar só os gems do brew e os do sistema.
+# O Gem.default_dir tem de vir do Ruby do próprio pod (shebang), não do
+# primeiro ruby no PATH (ruby@3.4 no .zshrc vs ruby 4.0 do cocoapods).
 PODS_LIBEXEC="$(brew --prefix cocoapods)/libexec"
-(cd ios && GEM_PATH="$PODS_LIBEXEC:$(ruby -e 'print Gem.default_dir')" pod install >/dev/null)
+POD_RUBY="$(head -1 "$PODS_LIBEXEC/bin/pod" | sed 's/^#! *//')"
+(cd ios && GEM_PATH="$PODS_LIBEXEC:$("$POD_RUBY" -e 'print Gem.default_dir')" pod install >/dev/null)
 
 if [ "${SKIP_STORE_CHECK:-0}" != "1" ]; then
   WORK="$WORK" bash scripts/mobile/check-ios.sh
