@@ -328,17 +328,21 @@ export default function HomeScreen() {
         />
       }
     >
-      <View style={{ paddingTop: 8, paddingBottom: 4, backgroundColor: tokens.background, paddingHorizontal: gutter, flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <Image source={require("../../../assets/images/icon.png")} style={{ width: 32, height: 32, borderRadius: 9 }} />
-        <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={{ flex: 1, fontSize: 24, fontWeight: "700", color: tokens.foreground, letterSpacing: -0.8 }}>
-          {name ? greeting + ", " + name : greeting}
-        </Text>
-        <Pressable onPress={() => router.push("/listening-history" as Href)} accessibilityRole="button"
-          accessibilityLabel={t("native.home.history")}
-          style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
-          <Icon name="history" size={21} color={tokens.foreground} />
-        </Pressable>
-        <HeaderAvatar />
+      {/* A ScrollView passa o estilo do cabeçalho fixo para o seu invólucro e
+          substitui-o por flex: 1, por isso a linha vive numa View interior. */}
+      <View style={{ backgroundColor: tokens.background }}>
+        <View style={{ paddingTop: 8, paddingBottom: 4, paddingHorizontal: gutter, flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <Image source={require("../../../assets/images/icon.png")} style={{ width: 32, height: 32, borderRadius: 9 }} />
+          <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={{ flex: 1, fontSize: 24, fontWeight: "700", color: tokens.foreground, letterSpacing: -0.8 }}>
+            {name ? greeting + ", " + name : greeting}
+          </Text>
+          <Pressable onPress={() => router.push("/listening-history" as Href)} accessibilityRole="button"
+            accessibilityLabel={t("native.home.history")}
+            style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
+            <Icon name="history" size={21} color={tokens.foreground} />
+          </Pressable>
+          <HeaderAvatar />
+        </View>
       </View>
       {!showError ? <SpotlightCard choices={choices} /> : null}
 
