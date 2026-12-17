@@ -2,6 +2,7 @@
 // publisher deliberately has no production track or arbitrary URL option.
 const root = "https://androidpublisher.googleapis.com";
 const app = "/androidpublisher/v3/applications/pt.omelhorsite.music/edits";
+const TRACKS = ["alpha", "internal"];
 
 export async function publishPlay({ token, versionCode, aab, request = fetch, checkOnly = false }) {
   if (!token) throw new Error("Falta a autenticação temporária da Google Play.");
@@ -25,24 +26,31 @@ export async function publishPlay({ token, versionCode, aab, request = fetch, ch
   const path = "/" + encodeURIComponent(edit.id);
   let committed = false;
   try {
-    const track = await call("GET", path + "/tracks/alpha");
-    if (track.track !== "alpha") throw new Error("A faixa de testes fechados não corresponde.");
-    const releases = track.releases ?? [];
-    if (checkOnly) return "Acesso à faixa alpha confirmado.";
-    const codes = releases.flatMap((release) => release.versionCodes ?? []);
-    if (codes.some((code) => +code >= +versionCode)) throw new Error("Já existe uma build igual ou mais recente.");
-    if (releases.some((release) => release.status !== "completed")) {
-      throw new Error("Há um lançamento em curso na faixa alpha. Mantive-o intacto.");
+    // Testes fechados (alpha) e internos (internal, para a família instalar
+    // pela Play logo, sem revisão): a mesma build nas duas faixas.
+    for (const name of TRACKS) {
+      const track = await call("GET", path + "/tracks/" + name);
+      if (track.track !== name) throw new Error("A faixa " + name + " não corresponde.");
+      if (checkOnly) continue;
+      const releases = track.releases ?? [];
+      const codes = releases.flatMap((release) => release.versionCodes ?? []);
+      if (codes.some((code) => +code >= +versionCode)) throw new Error("Já existe uma build igual ou mais recente em " + name + ".");
+      if (releases.some((release) => release.status !== "completed")) {
+        throw new Error("Há um lançamento em curso na faixa " + name + ". Mantive-o intacto.");
+      }
     }
+    if (checkOnly) return "Acesso às faixas " + TRACKS.join(" e ") + " confirmado.";
     const bundle = await call("POST", path + "/bundles?uploadType=media", aab, true);
     if (String(bundle.versionCode) !== String(versionCode)) throw new Error("A Google recebeu um versionCode diferente.");
-    await call("PUT", path + "/tracks/alpha", {
-      track: "alpha", releases: [{ status: "completed", versionCodes: [String(versionCode)] }],
-    });
+    for (const name of TRACKS) {
+      await call("PUT", path + "/tracks/" + name, {
+        track: name, releases: [{ status: "completed", versionCodes: [String(versionCode)] }],
+      });
+    }
     await call("POST", path + ":validate");
     await call("POST", path + ":commit");
     committed = true;
-    return "Google Play aceitou o envio para testes fechados da build " + versionCode;
+    return "Google Play aceitou a build " + versionCode + " em testes fechados e internos";
   } finally {
     if (!committed) await call("DELETE", path).catch(() => console.warn("Não foi possível descartar a edição temporária."));
   }
