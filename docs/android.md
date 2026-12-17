@@ -62,6 +62,17 @@ apagar a app (e as transferências) e instalar de novo. Nunca vai para o git.
   num Android, e sempre, discreto, no fim das definições
   (`src/features/android/download.web.tsx`; nas apps é `null`).
 
+### Pela CI (sem chave nem SDK no Mac)
+
+`gh workflow run mobile.yml -R omelhorsite/oms-music --ref master -f target=apk`
+compila o APK do site sem assinatura (`OMS_UNSIGNED_APK=1`) e deixa-o como
+artefacto `unsigned-apk-<versionCode>` (3 dias). No Mac, só com as
+build-tools (`zipalign`, `apksigner`) e a chave:
+`gh run download <run> -R omelhorsite/oms-music -n unsigned-apk-<code> -D <pasta>`
+e `bash scripts/mobile/sign-apk.sh <pasta>/oms-music-<code>-unsigned.apk`,
+que assina, confere o certificado, envia o APK e escreve o `android.json`.
+Depois: commit do JSON e `./scripts/publish-osnosite.sh`.
+
 ## Avisar de versões novas
 
 `src/features/android/updateToast.tsx`: no Android, ao arrancar e ao voltar
