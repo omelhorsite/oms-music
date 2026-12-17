@@ -25,7 +25,7 @@ import { NativeTabs } from "expo-router/unstable-native-tabs";
 import { tabPressPopTarget } from "@/features/shell/tabPress";
 import { useT } from "@/i18n";
 import { useTheme } from "@/theme/provider";
-import { ACCENT } from "@/theme/tokens";
+import { ACCENT, type ResolvedScheme, type ThemeTokens } from "@/theme/tokens";
 
 export const unstable_settings = { anchor: "(home)" };
 
@@ -52,9 +52,28 @@ const tabPressListeners = ({ route, navigation }: { route: { key: string }; navi
   },
 });
 
+// Android: sem cores, a BottomNavigationView usa as cores dinâmicas do
+// Material You, que seguem o tema do TELEMÓVEL e não o da app. Com a app
+// escura num telemóvel claro (2026-12-17, Android do Iris) a barra ficava
+// clara e o rótulo amarelo da tab activa ilegível. No iOS continua sem
+// nada (ver acima: o vidro do sistema).
+const androidColors = (tokens: ThemeTokens, scheme: ResolvedScheme) =>
+  Platform.OS === "android"
+    ? {
+        backgroundColor: tokens.background,
+        iconColor: { default: tokens.mutedForeground, selected: ACCENT[scheme].ink },
+        labelStyle: {
+          default: { color: tokens.mutedForeground },
+          selected: { color: tokens.foreground },
+        },
+        indicatorColor: tokens.secondary,
+        rippleColor: tokens.muted,
+      }
+    : {};
+
 export default function TabsLayout() {
   const t = useT();
-  const { scheme } = useTheme();
+  const { scheme, tokens } = useTheme();
 
   return (
     // minimizeBehavior "never": a pill do mini-player e nossa e flutua num
@@ -64,6 +83,7 @@ export default function TabsLayout() {
     // outro trabalho.
     <NativeTabs
       tintColor={ACCENT[scheme].ink}
+      {...androidColors(tokens, scheme)}
       minimizeBehavior="never"
       screenListeners={tabPressListeners}
     >

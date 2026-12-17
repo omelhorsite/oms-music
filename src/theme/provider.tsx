@@ -20,7 +20,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import { useColorScheme } from "react-native";
+import { Appearance, Platform, useColorScheme } from "react-native";
 import * as SystemUI from "expo-system-ui";
 import { navigationThemeFor, type NavigationTheme } from "./navigation";
 import {
@@ -74,6 +74,19 @@ export const ThemeProvider = ({ children }: { children: React.ReactNode }) => {
 
   const scheme = resolveScheme(mode, systemScheme);
   const tokens = tokensFor(scheme);
+
+  // Android: a escolha de tema da app também manda no lado nativo (modo
+  // noturno da Activity). Sem isto, com a app escura num telemóvel claro, a
+  // barra de navegação do sistema e tudo o que usa as cores do Material
+  // ficavam claros. "system" devolve o controlo ao telemóvel.
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    try {
+      Appearance.setColorScheme(mode === "system" ? "unspecified" : mode);
+    } catch {
+      // Cosmético: nunca pode impedir o arranque.
+    }
+  }, [mode]);
 
   // The native window under the RN surface: without this it stays white and
   // flashes through during the player modal transition and on overscroll.
