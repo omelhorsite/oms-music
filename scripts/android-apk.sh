@@ -79,8 +79,10 @@ rm -f android/gradle.properties.bak
 # Assinatura de release (a chave nunca entra no repo nem no log).
 GRADLE=android/app/build.gradle
 grep -q "versionCode $VERSION_CODE" "$GRADLE" || { echo "o prebuild não pôs o versionCode $VERSION_CODE" >&2; exit 1; }
-if [ "$STORE" = play ]; then
-  # The Play signing key never enters Gradle. Sign the verified bundle separately.
+if [ "$STORE" = play ] || [ "${OMS_UNSIGNED_APK:-0}" = 1 ]; then
+  # The Play signing key never enters Gradle. Nem a do site na CI
+  # (OMS_UNSIGNED_APK=1): o APK sai sem assinatura e assina-se no Mac com
+  # scripts/mobile/sign-apk.sh, que também o publica. Sign the verified bundle separately.
   echo 'android.buildTypes.release.signingConfig = null' >> "$GRADLE"
 else
   KEYS="${OMS_ANDROID_KEYS:-$HOME/.appstoreconnect/android/keystore.env}"
@@ -138,6 +140,18 @@ if [ "$STORE" = "play" ]; then
   echo "$PERMS" > "$OUT/oms-music-play-$VERSION_CODE.permissions.txt"
   echo "» permissões do manifest final:"; echo "$PERMS" | sed 's/^/    /'
   echo "» feito: $FINAL ($(( $(wc -c < "$FINAL") / 1048576 )) MB, versionCode $VERSION_CODE, $VERSION_NAME)"
+  exit 0
+fi
+
+if [ "${OMS_UNSIGNED_APK:-0}" = 1 ]; then
+  APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+  [ -f "$APK" ] || { echo "não encontrei $APK" >&2; exit 1; }
+  unzip -p "$APK" assets/app.config | grep -q '"distribution":"play"' \
+    && { echo "o APK do site não pode ter distribution = play" >&2; exit 1; }
+  mkdir -p "$OUT"
+  cp "$APK" "$OUT/oms-music-$VERSION_CODE-unsigned.apk"
+  echo "{\"versionCode\":$VERSION_CODE,\"versionName\":\"$VERSION_NAME\",\"commit\":\"$REV\"}" > "$OUT/oms-music-$VERSION_CODE.json"
+  echo "» APK sem assinatura: $OUT/oms-music-$VERSION_CODE-unsigned.apk (versionCode $VERSION_CODE, $VERSION_NAME)"
   exit 0
 fi
 

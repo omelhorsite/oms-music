@@ -31,15 +31,31 @@ const COPY: Record<Locale, { title: string; update: string; later: string }> = {
 export const myVersionCode = (): number => Number(Constants.expoConfig?.android?.versionCode ?? 0);
 export const APK_URL = `${SITE}/app/oms-music.apk`;
 
-/** The published APK's versionCode, or null (offline, bad answer). */
-export const fetchLatestVersionCode = async (): Promise<number | null> => {
+export type LatestApk = { versionCode: number; versionName?: string };
+
+/**
+ * O APK publicado (android.json), ou null (sem net, resposta má). Com prazo:
+ * numa rede que engole o pedido, "A procurar…" não pode ficar para sempre.
+ */
+export const fetchLatest = async (timeoutMs = 10_000): Promise<LatestApk | null> => {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(`${SITE}/app/android.json`, { cache: "no-store" });
+    const res = await fetch(`${SITE}/app/android.json?t=${Date.now()}`, {
+      cache: "no-store",
+      signal: ctrl.signal,
+    });
     if (!res.ok) return null;
-    const latest = (await res.json()) as { versionCode?: number };
-    return typeof latest.versionCode === "number" ? latest.versionCode : null;
+    const latest = (await res.json()) as { versionCode?: unknown; versionName?: unknown };
+    if (typeof latest.versionCode !== "number") return null;
+    return {
+      versionCode: latest.versionCode,
+      versionName: typeof latest.versionName === "string" ? latest.versionName : undefined,
+    };
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 };
 
@@ -56,8 +72,8 @@ export const AndroidUpdateToast = () => {
       if (Date.now() - last < EVERY_MS) return;
       last = Date.now();
       // Sem net: fica para a próxima.
-      const latest = await fetchLatestVersionCode();
-      if (latest != null && latest > myVersionCode()) setOpen(true);
+      const latest = await fetchLatest();
+      if (latest != null && latest.versionCode > myVersionCode()) setOpen(true);
     };
     const timer = setTimeout(() => void check(), 5000);
     const sub = AppState.addEventListener("change", (state) => {

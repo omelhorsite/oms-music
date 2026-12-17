@@ -7,7 +7,7 @@ on:
       target:
         description: Lojas a executar
         type: choice
-        options: [all, play, ios]
+        options: [all, play, ios, apk]
         default: all
       submit:
         description: Submeter também à App Store para publicação automática
@@ -74,9 +74,45 @@ jobs:
           fi
           echo "submit=$submit" >> "$GITHUB_OUTPUT"
 
+  # O APK do site (music.omelhorsite.pt/app/oms-music.apk), só a pedido e
+  # sem chave: assina-se e publica-se no Mac (scripts/mobile/sign-apk.sh).
+  build-apk:
+    needs: verify
+    if: inputs.target == 'apk'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    outputs:
+      code: ${{ steps.build.outputs.code }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - id: build
+        env:
+          OMS_UNSIGNED_APK: '1'
+        run: |
+          export WORK="$RUNNER_TEMP/checkout" OUT="$RUNNER_TEMP/apk"
+          export VERSION_CODE="$(($(date +%s) / 60))"
+          bash scripts/android-apk.sh
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-apk-${{ steps.build.outputs.code }}
+          path: ${{ runner.temp }}/apk/*
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
   build-play:
     needs: verify
-    if: inputs.target != 'ios'
+    if: inputs.target != 'ios' && inputs.target != 'apk'
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     outputs:
@@ -112,7 +148,7 @@ jobs:
 
   play:
     needs: build-play
-    if: inputs.target != 'ios'
+    if: inputs.target != 'ios' && inputs.target != 'apk'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: music-play
@@ -176,7 +212,7 @@ jobs:
 
   ios:
     needs: verify
-    if: inputs.target != 'play'
+    if: inputs.target != 'play' && inputs.target != 'apk'
     environment: music-ios
     concurrency: music-ios
     runs-on: macos-26
