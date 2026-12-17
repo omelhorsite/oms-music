@@ -583,21 +583,9 @@
             "separationFailed": "Separação falhou",
             "separationError": "Não foi possível iniciar",
             "models": {
-              "bsRoformer": {
-                "name": "BS-Roformer",
-                "description": "Mais lento mas melhor qualidade"
-              },
-              "bsRoformer1296": {
-                "name": "BS-Roformer (v2)",
-                "description": "Vocais ligeiramente mais limpos"
-              },
-              "melBandRoformer": {
-                "name": "MelBand-Roformer",
-                "description": "Alternativa Mel-Band (timbre diferente)"
-              },
-              "mdxInstHq": {
-                "name": "MDX-Net Inst HQ",
-                "description": "Mais rápido mas com menos qualidade"
+              "melBandRoformerOms": {
+                "name": "Mel-Band RoFormer OMS",
+                "description": "Otimizado para Apple Silicon: uma música em segundos. Baseado no mel-band-roformer deux de becruily (CC BY-NC 4.0)."
               }
             }
           },
