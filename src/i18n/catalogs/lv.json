@@ -583,21 +583,9 @@
             "separationFailed": "Atdalīšana neizdevās",
             "separationError": "Nevarēja sākt",
             "models": {
-              "bsRoformer": {
-                "name": "BS-Roformer",
-                "description": "Lēnāk, bet augstākā kvalitāte"
-              },
-              "bsRoformer1296": {
-                "name": "BS-Roformer (v2)",
-                "description": "Nedaudz tīrāka vokāla daļa"
-              },
-              "melBandRoformer": {
-                "name": "MelBand-Roformer",
-                "description": "Mel-Band alternatīva (cits tembrs)"
-              },
-              "mdxInstHq": {
-                "name": "MDX-Net Inst HQ",
-                "description": "Daudz ātrāk, bet zemāka kvalitāte"
+              "melBandRoformerOms": {
+                "name": "Mel-Band RoFormer OMS",
+                "description": "Optimizēts Apple Silicon: dziesma dažās sekundēs. Balstīts uz becruily mel-band-roformer deux (CC BY-NC 4.0)."
               }
             }
           },
