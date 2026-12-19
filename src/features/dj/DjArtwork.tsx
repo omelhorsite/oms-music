@@ -28,6 +28,7 @@ import { gradientBackground, linearGradient } from "@/ui/uiTheme";
 import { usePlaybackView } from "@/remote/mirror";
 import { DJ_PALETTE, type DjPalette } from "./palette";
 import { useDjStation } from "./station";
+import { NATIVE_DRIVER } from "@/ui/nativeDriver";
 
 /** Alturas de repouso, em fraccao da altura maxima da barra. */
 const BARS = [ 0.5, 0.8, 1, 0.75, 0.55 ];
@@ -53,7 +54,7 @@ const Bar = ({
 
   useEffect(() => {
     const to = (v: number, duration: number, easing: (t: number) => number) =>
-      Animated.timing(level, { toValue: v, duration, easing, useNativeDriver: true });
+      Animated.timing(level, { toValue: v, duration, easing, useNativeDriver: NATIVE_DRIVER });
     if (!speaking) {
       const rest = to(RESTING, 260, Easing.out(Easing.quad));
       rest.start();
@@ -112,7 +113,7 @@ export const DjArtwork = ({
         toValue: 1,
         duration: speaking ? 6000 : 16000,
         easing: Easing.linear,
-        useNativeDriver: true,
+        useNativeDriver: NATIVE_DRIVER,
       }),
     );
     loop.start();

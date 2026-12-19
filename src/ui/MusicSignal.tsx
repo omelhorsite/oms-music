@@ -4,6 +4,7 @@ import { useIsFocused } from "expo-router";
 import { useTheme } from "@/theme/provider";
 import { BRAND, BRAND_LOGO } from "@/theme/tokens";
 import { useReducedMotion } from "./motion";
+import { NATIVE_DRIVER } from "./nativeDriver";
 
 const samples = Array.from({ length: 25 }, (_, i) => i / 24);
 const phaseAt = (time: number) => 2 * Math.PI * time;
@@ -21,7 +22,7 @@ export const MusicSignal = memo(function MusicSignal({
     if (!playing || !focused || reduce) return;
     phase.setValue(0);
     const loop = Animated.loop(Animated.timing(phase, {
-      toValue: 1, duration: working ? 3200 : 2100, easing: Easing.linear, useNativeDriver: true, isInteraction: false,
+      toValue: 1, duration: working ? 3200 : 2100, easing: Easing.linear, useNativeDriver: NATIVE_DRIVER, isInteraction: false,
     }));
     loop.start();
     return () => loop.stop();
@@ -34,7 +35,7 @@ export const MusicSignal = memo(function MusicSignal({
     }
     const animation = Animated.timing(spread, {
       toValue: playing ? 1 : 0, duration: playing ? 430 : 370,
-      easing: Easing.inOut(Easing.quad), useNativeDriver: true, isInteraction: false,
+      easing: Easing.inOut(Easing.quad), useNativeDriver: NATIVE_DRIVER, isInteraction: false,
     });
     animation.start();
     return () => animation.stop();

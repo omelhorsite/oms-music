@@ -7,6 +7,7 @@
 import React, { useEffect, useState } from "react";
 import { Animated, Easing, View, type StyleProp, type ViewStyle } from "react-native";
 import { useTheme } from "@/theme/provider";
+import { NATIVE_DRIVER } from "./nativeDriver";
 
 // Durations from the web PlayingBars; the web used negative animation
 // delays to start mid-cycle, approximated here with start offsets.
@@ -57,13 +58,13 @@ export const PlayingBars = ({ count = 4, animate = true, color, style }: Playing
               toValue: 1,
               duration: bar.duration / 2,
               easing: Easing.inOut(Easing.quad),
-              useNativeDriver: true,
+              useNativeDriver: NATIVE_DRIVER,
             }),
             Animated.timing(value, {
               toValue: MIN_SCALE,
               duration: bar.duration / 2,
               easing: Easing.inOut(Easing.quad),
-              useNativeDriver: true,
+              useNativeDriver: NATIVE_DRIVER,
             }),
           ]),
         );

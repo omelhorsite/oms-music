@@ -19,6 +19,7 @@ import { canFetchClips, FETCH_COPY, getClipFetch, startClipFetch } from "./clipS
 import { COPY } from "./copy";
 import { setLiveMontage, setMontageOn, useMontageState } from "./store";
 import { specFrom, useSavedMontage } from "./useCurrentMontage";
+import { NATIVE_DRIVER } from "@/ui/nativeDriver";
 
 type StepState = "todo" | "doing" | "done";
 interface Step {
@@ -58,8 +59,8 @@ const Dot = ({ state }: { state: StepState }) => {
     if (state !== "doing") return;
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 500, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0.35, duration: 500, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 500, useNativeDriver: NATIVE_DRIVER }),
+        Animated.timing(pulse, { toValue: 0.35, duration: 500, useNativeDriver: NATIVE_DRIVER }),
       ]),
     );
     loop.start();

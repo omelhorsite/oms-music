@@ -896,7 +896,12 @@
         "confirmNo": "Nē, atstāj",
         "undo": "Atsaukt",
         "undoMessage": "Atsauc to, ko tikko izdarīji",
-        "importFailed": "Pašlaik to neizdevās importēt."
+        "importFailed": "Pašlaik to neizdevās importēt.",
+        "thinking": "Domāju…",
+        "errorLimit": "Esi sasniedzis asistenta dienas limitu. Atgriezies rīt.",
+        "errorBusy": "Asistents šobrīd ir ļoti aizņemts. Pamēģini pēc minūtes.",
+        "errorOffline": "Neizdevās sazināties ar asistentu. Pārbaudi savienojumu un mēģini vēlreiz.",
+        "retry": "Mēģināt vēlreiz"
       },
       "Dj": {
         "title": "O Melhor DJ",

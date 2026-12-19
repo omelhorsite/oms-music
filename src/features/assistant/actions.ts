@@ -18,7 +18,7 @@ import { setLocale, type Locale } from "@/i18n";
 import { isTranslationTarget } from "@/lyrics/translation";
 import { storeTranslationOn, storeTranslationTarget } from "@/features/lyrics/targetStore";
 import type { ThemeMode } from "@/theme/provider";
-import { runImportAction, type ImportAction } from "./imports";
+import { IMPORT_ACTIONS, runImportAction, type ImportAction, type ImportStarted } from "./imports";
 
 /**
  * As acções novas (2026-11-04), ainda fora do SDK: saltar para um tempo,
@@ -39,6 +39,8 @@ export interface AssistantActionContext {
   setThemeMode?: (mode: ThemeMode) => void;
   /** Uma importação pedida que falhou: o chat diz porquê. */
   onImportError?: (action: ImportAction, error: unknown) => void;
+  /** Uma importação começou: o chat diz o que vai entrar. */
+  onImportStarted?: (action: ImportAction, started: ImportStarted) => void;
 }
 
 /** O que useRouter devolve (expo-router não exporta o tipo directamente). */
@@ -120,7 +122,16 @@ const runExtraAction = (action: ExtraAction, router: Router, ctx: AssistantActio
     case "import_link":
     case "follow_artist":
     case "sync_playlist_link":
-      runImportAction(action).catch((error: unknown) => ctx.onImportError?.(action, error));
+    case "import_search":
+    case "show_imports":
+      // Só a web e o computador as executam (imports.web.ts); no nativo
+      // IMPORT_ACTIONS está vazio e a acção é ignorada.
+      if (!IMPORT_ACTIONS.has(action.action)) return true;
+      runImportAction(action)
+        .then((started) => {
+          if (started) ctx.onImportStarted?.(action, started);
+        })
+        .catch((error: unknown) => ctx.onImportError?.(action, error));
       return true;
   }
   return false;

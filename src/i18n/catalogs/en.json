@@ -896,7 +896,12 @@
         "confirmNo": "No, leave it",
         "undo": "Undo",
         "undoMessage": "Undo what you just did",
-        "importFailed": "Could not import that right now."
+        "importFailed": "Could not import that right now.",
+        "thinking": "Thinking…",
+        "errorLimit": "You've reached the assistant's daily limit. Come back tomorrow.",
+        "errorBusy": "The assistant is very busy right now. Try again in a minute.",
+        "errorOffline": "Couldn't reach the assistant. Check your connection and try again.",
+        "retry": "Try again"
       },
       "Dj": {
         "title": "O Melhor DJ",
