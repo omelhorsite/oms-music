@@ -57,6 +57,8 @@ import { MusicSignal } from "@/ui/MusicSignal";
 import { ArtworkImage, Icon, Skeleton } from "@/ui";
 import { Reveal } from "@/ui/motion";
 import { ListRow, PageHeader, PageState, pageType, TextButton, useGutter, WaitHint } from "@/ui/page";
+import { ImportError, IMPORT_ACTIONS } from "./imports";
+import { assistantImportsKey, ImportStatusCard } from "./ImportStatusCard";
 import { SupportChat, TicketLink } from "./SupportChat";
 import { ticketReceipt } from "./tickets";
 
@@ -80,7 +82,42 @@ interface Bubble {
   confirm?: AssistantStreamAnswer["confirm"];
   /** Esta resposta mexeu em playlists ou gostos: dá para desfazer. */
   undoable?: boolean;
+  /** Esta resposta importou ou pediu o estado: mostra o cartão (só web). */
+  imports?: boolean;
+  /** Uma resposta que falhou: "Tentar outra vez" volta a mandar isto. */
+  retry?: { content: string; confirm?: string };
 }
+
+/** A frase certa para cada falha, em vez de um "indisponível" genérico. */
+const errorKey = (error: unknown): string => {
+  if (!isApiError(error)) return `${A}.errorOffline`;
+  switch (error.status) {
+    case 423:
+      return `${A}.readOnlyBar`;
+    case 429:
+      return `${A}.errorLimit`;
+    case 503:
+      return `${A}.errorBusy`;
+    default:
+      return `${A}.error`;
+  }
+};
+
+/** O que o assistente está a fazer, com os segundos a contar depois de 2 s. */
+const ProgressLine = ({ text }: { text: string }) => {
+  const { tokens } = useTheme();
+  const [seconds, setSeconds] = useState(0);
+  React.useEffect(() => {
+    const started = Date.now();
+    const id = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 500);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <Text style={[pageType.meta, { color: tokens.mutedForeground, paddingVertical: 4, flex: 1 }]}>
+      {seconds >= 2 ? `${text} · ${seconds} s` : text}
+    </Text>
+  );
+};
 
 /**
  * As musicas de uma resposta, pela ordem das accoes, sem repetidas; depois
@@ -145,10 +182,13 @@ export const ChatBody = ({
       haptics.select();
       setInput("");
       setPending(true);
-      setProgress(null);
-      // Uma pergunta respondida deixa de ter botões.
+      // Logo no toque, antes de o servidor dizer alguma coisa: nunca um
+      // spinner mudo.
+      setProgress(t(`${A}.thinking`));
+      // Uma pergunta respondida deixa de ter botões; um erro antigo deixa
+      // de oferecer "Tentar outra vez".
       setBubbles((prev) => [
-        ...prev.map((b) => (b.confirm ? { ...b, confirm: undefined } : b)),
+        ...prev.map((b) => (b.confirm || b.retry ? { ...b, confirm: undefined, retry: undefined } : b)),
         { role: "user", content },
       ]);
       streamAssistantMessage(content, {
@@ -171,17 +211,18 @@ export const ChatBody = ({
               songs: songsOf(answer),
               confirm: answer.confirm,
               undoable: (answer.undo?.snapshot_ids.length ?? 0) > 0,
+              imports: (answer.actions ?? []).some((a) => IMPORT_ACTIONS.has(a.action)),
             },
           ]);
           // As acções de leitor vêm validadas do servidor; executar depois
           // de mostrar a resposta, para o texto explicar o que se ouve.
           runAssistantActions(answer.actions as AnyAssistantAction[] | undefined, router, {
             setThemeMode: setMode,
-            onImportError: () =>
-              setBubbles((prev) => [
-                ...prev,
-                { role: "assistant", content: t(`${A}.importFailed`), error: true },
-              ]),
+            onImportStarted: () => void queryClient.invalidateQueries({ queryKey: assistantImportsKey }),
+            onImportError: (_action, error) => {
+              const content = (error instanceof ImportError && error.detail) || t(`${A}.importFailed`);
+              setBubbles((prev) => [...prev, { role: "assistant", content, error: true }]);
+            },
           });
           if (answer.playlist) void queryClient.invalidateQueries({ queryKey: keys.playlists.all });
           // A lista ordena por last_message_at e a sessão pode ter acabado
@@ -219,8 +260,10 @@ export const ChatBody = ({
             ...prev,
             {
               role: "assistant",
-              content: t(locked ? `${A}.readOnlyBar` : `${A}.error`),
+              content: t(errorKey(error)),
               error: true,
+              // A conversa fechada não se repete; o resto sim, com um toque.
+              retry: locked ? undefined : { content, confirm: confirmToken },
             },
           ]);
         })
@@ -374,6 +417,21 @@ export const ChatBody = ({
                     </Pressable>
                   ) : null}
                   {bubble.ticket ? <TicketLink ticket={bubble.ticket} /> : null}
+                  {bubble.imports ? <ImportStatusCard /> : null}
+                  {bubble.retry && !pending ? (
+                    <View style={{ flexDirection: "row" }}>
+                      <TextButton
+                        label={t(`${A}.retry`)}
+                        icon="refresh-cw"
+                        onPress={() => {
+                          const again = bubble.retry!;
+                          // Tira a pergunta e o erro: o reenvio volta a pô-la.
+                          setBubbles((prev) => prev.slice(0, Math.max(0, i - 1)));
+                          send(again.content, again.confirm);
+                        }}
+                      />
+                    </View>
+                  ) : null}
                   {bubble.confirm ? (
                     <View style={{ flexDirection: "row", gap: 16 }}>
                       <TextButton
@@ -398,9 +456,7 @@ export const ChatBody = ({
             <View style={{ gap: 8, flexDirection: "row", alignItems: "center" }}>
               <MusicSignal working size={34} />
               {progress ? (
-                <Text style={[pageType.meta, { color: tokens.mutedForeground, paddingVertical: 4, flex: 1 }]}>
-                  {progress}
-                </Text>
+                <ProgressLine text={progress} />
               ) : (
                 <WaitHint active style={{ alignItems: "flex-start", paddingVertical: 4 }} />
               )}

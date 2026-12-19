@@ -11,6 +11,7 @@ import { SONG_ROW_HEIGHT } from "../SongRow";
 import { TILE_WIDTH } from "../Tile";
 import { useTheme } from "@/theme/provider";
 import { RADIUS } from "@/theme/tokens";
+import { NATIVE_DRIVER } from "../nativeDriver";
 
 // A list with dozens of blocks needs one clock, not a loop per block.
 const pulse = new Animated.Value(0.55);
@@ -19,7 +20,7 @@ let pulseLoop: Animated.CompositeAnimation | undefined;
 const acquirePulse = () => {
   if (++users === 1) {
     const step = (toValue: number) => Animated.timing(pulse, {
-      toValue, duration: 700, useNativeDriver: true, isInteraction: false,
+      toValue, duration: 700, useNativeDriver: NATIVE_DRIVER, isInteraction: false,
     });
     pulseLoop = Animated.loop(Animated.sequence([step(1), step(0.55)]));
     pulseLoop.start();
@@ -48,7 +49,7 @@ export const SkeletonHandoff = ({ loading, skeleton, children }: {
   useEffect(() => {
     if (loading || !shown) return;
     const exit = Animated.timing(opacity, {
-      toValue: 0, duration: reduce ? 0 : 155, useNativeDriver: true, isInteraction: false,
+      toValue: 0, duration: reduce ? 0 : 155, useNativeDriver: NATIVE_DRIVER, isInteraction: false,
     });
     exit.start(({ finished }) => { if (finished) setShown(false); });
     return () => {

@@ -896,7 +896,12 @@
         "confirmNo": "Não, deixa estar",
         "undo": "Desfazer",
         "undoMessage": "Desfaz o que fizeste",
-        "importFailed": "Não deu para importar isso agora."
+        "importFailed": "Não deu para importar isso agora.",
+        "thinking": "A pensar…",
+        "errorLimit": "Chegaste ao limite diário do assistente. Volta amanhã.",
+        "errorBusy": "O assistente está muito ocupado agora. Tenta outra vez daqui a um minuto.",
+        "errorOffline": "Não consegui falar com o assistente. Vê a ligação e tenta outra vez.",
+        "retry": "Tentar outra vez"
       },
       "Dj": {
         "title": "O Melhor DJ",
