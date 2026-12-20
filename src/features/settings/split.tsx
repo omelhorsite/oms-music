@@ -106,7 +106,7 @@ const SECTIONS: SectionEntry[] = [
   },
 ];
 
-const NAV_WIDTH = 280;
+export const NAV_WIDTH = 280;
 
 export interface SettingsRouteShellProps {
   section: SettingsSection;

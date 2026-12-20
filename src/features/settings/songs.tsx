@@ -1,19 +1,21 @@
 /**
- * Songs management (FR-96). Infinite /songs at 500/page (the hard server cap),
- * the next pages loading on by themselves; ONE search box over the loaded
- * pages (title, artist or album) plus quality/format in a sheet, with a
- * PARALLEL server title search folded in so a track the infinite query has
- * not reached yet still shows up; virtualized fixed-height rows; multi-select
- * bulk delete with confirm; the per-song edit dialog (multipart artwork + the always-present
- * `featured_artist_names[]` key) and the FR-126 metadata modifier row.
+ * Gestão das músicas (Definições > Músicas). Uma lista densa de toda a
+ * biblioteca com o estado de tudo o que se deriva de cada música (letra,
+ * tempos, voz separada, análise), filtros pelos problemas (sem letra, sem
+ * tempos, separação falhada, duplicados, metadados em falta, ...), selecção
+ * para pedir passos em massa e, ao lado (computador) ou por cima (telefone),
+ * o painel da música: editor da letra contra o leitor, processamento ao vivo
+ * e detalhes. Tudo o que é do Music funciona em todas as plataformas; o que
+ * passa pela importação vem de ./manage/importActions(.web).tsx e só existe
+ * na web.
+ *
+ * A lista continua a ser /songs infinito (500 por página, as seguintes
+ * carregam sozinhas); o estado vem de GET /songs/manage numa pergunta, e as
+ * operações em curso de 2 em 2 s enquanto houver alguma.
  */
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { FlatList, Pressable, Text, View } from "react-native";
-import { guardedQueryFn } from "@/api/queries/common";
-import { listSongsPage, useDeleteSong, useSongsInfinite } from "@/api/queries/songs";
-import { keys } from "@/api/queryKeys";
-import { useQuery } from "@tanstack/react-query";
-import { useAuthReady } from "@/auth/guard";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FlatList, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { useDeleteSong, useSongsInfinite } from "@/api/queries/songs";
 import { songArtworkSource } from "@/domain/artwork";
 import { formatArtists, formatDuration } from "@/domain/format";
 import type { SongId } from "@/domain/ids";
@@ -22,313 +24,296 @@ import { useContentBottomPadding, useContentTopPadding } from "@/features/shell/
 import { useT } from "@/i18n";
 import { haptics } from "@/lib/haptics";
 import { useTheme } from "@/theme/provider";
-import { ArtworkImage, BottomSheet, ConfirmDialog, Icon } from "@/ui";
-import { FadeIn } from "@/ui/motion";
+import { RADIUS } from "@/theme/tokens";
+import { ArtworkImage, ConfirmDialog, Icon, useContainerWidth, useDesktopShell } from "@/ui";
 import { ListSkeleton, PageState, PageTitle, useGutter } from "@/ui/page";
+import { useApiErrorMessage } from "./ui";
 import { MetadataModifierDialog } from "./metadataModifier";
-import { SongEditDialog } from "./SongEditDialog";
+import { NAV_WIDTH } from "./split";
+import { isActive, useManageIndex, useOperations, type SongStatus, type Stage } from "./manage/api";
+import { useReprocess } from "./manage/actions";
+import { IMPORT_ACTIONS_AVAILABLE, SearchLyricsAgain } from "./manage/importActions";
+import { Inspector, type InspectorTab } from "./manage/Inspector";
 import {
-  activeSheetFilters,
-  codecOptions,
-  filterSongs,
-  hasTextFilter,
-  mergeLookups,
-  EMPTY_SONG_FILTERS,
-  type SongFilterState,
-} from "./songsFilters";
-import {
-  SearchField,
-  SettingsRow,
-  SettingsSection,
-  useApiErrorMessage,
-  useDebounced,
-} from "./ui";
+  buildRows,
+  isRunning,
+  matchesProblem,
+  PROBLEM_FILTERS,
+  problemCounts,
+  sortRows,
+  textMatches,
+  timingStage,
+  type ProblemFilter,
+  type SongRowModel,
+  type SortKey,
+} from "./manage/model";
+import { analysisChip, lyricsChip, stemsChip, useTm } from "./manage/Pipeline";
+import { Btn, StatusChip, Toast, useToneColor, type ToastState } from "./manage/ui";
 
 const TABLE_KEY = "components.music.Settings.SongsTable";
 const DELETE_KEY = `${TABLE_KEY}.DeleteSongDialog`;
+const AUTO_PAGES = 12;
+const WIDE = 980;
+const SORTS: SortKey[] = ["added", "title", "artist", "album", "duration", "lyrics", "updated"];
 
-/** Fixed row height: lets the list skip measuring (getItemLayout). */
-const ROW_HEIGHT = 64;
-
-/** Pages loaded without being asked (500 each). */
-const AUTO_PAGES = 6;
-
-/** Server-side match beyond the loaded pages (web useSongLibrarySearch).
- *  The one search box asks the server by TITLE; artist and album matches
- *  come from the loaded pages, which load on by themselves. */
-const SONG_SEARCH_LIMIT = 100;
-
-const useSongLibrarySearch = (term: string) => {
-  const authReady = useAuthReady();
-  const debounced = useDebounced(term.trim(), 300);
-  const enabled = debounced.length > 1;
-  const filters = { title: debounced, album: "", limit: SONG_SEARCH_LIMIT };
-  const key = keys.songs.list(filters);
-
-  const query = useQuery<Song[]>({
-    queryKey: key,
-    queryFn: guardedQueryFn(key, () =>
-      listSongsPage({ search: { title: debounced }, page: 1, pageSize: SONG_SEARCH_LIMIT }),
-    ),
-    enabled: authReady && enabled,
-    // Server matches stay usable while the term is still being narrowed.
-    staleTime: 60 * 1000,
-  });
-
-  return { lookups: query.data ?? [], isSearching: enabled && query.isFetching };
+const isTyping = (): boolean => {
+  if (typeof document === "undefined") return false;
+  const el = document.activeElement as HTMLElement | null;
+  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
 };
 
-const SongManagementRow = React.memo(
+interface Cols {
+  album: boolean;
+  albumWidth: number;
+  chips: boolean;
+}
+
+const Row = React.memo(
   ({
-    song,
+    row,
+    wide,
+    cols,
     selected,
+    checked,
     selecting,
     gutter,
     onPress,
     onLongPress,
+    onCheck,
   }: {
-    song: Song;
+    row: SongRowModel;
+    wide: boolean;
+    cols: Cols;
     selected: boolean;
+    checked: boolean;
     selecting: boolean;
     gutter: number;
-    onPress: (song: Song) => void;
-    onLongPress: (song: Song) => void;
+    onPress: (row: SongRowModel) => void;
+    onLongPress: (row: SongRowModel) => void;
+    onCheck: (row: SongRowModel) => void;
   }) => {
     const { tokens } = useTheme();
-    const t = useT();
-    const artwork = useMemo(() => songArtworkSource(song), [song]);
-    const meta = [formatArtists(song) || t(`${TABLE_KEY}.columns.unknownArtist`), song.album]
-      .filter(Boolean)
-      .join(" · ");
-
+    const tm = useTm();
+    const tone = useToneColor();
+    const song = row.song;
+    const art = useMemo(() => songArtworkSource(song), [song]);
+    const running = row.ops.find(isRunning);
+    const failed = !running && row.ops.some((op) => op.status === "failed");
+    const lyr = lyricsChip(row, tm);
+    const stm = stemsChip(row, tm);
+    const ana = analysisChip(row, tm);
     return (
       <Pressable
-        onPress={() => onPress(song)}
-        onLongPress={() => onLongPress(song)}
+        onPress={() => onPress(row)}
+        onLongPress={() => onLongPress(row)}
         delayLongPress={280}
         accessibilityRole="button"
         accessibilityState={{ selected }}
         accessibilityLabel={song.title}
         style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
-          height: ROW_HEIGHT,
+          height: wide ? 52 : 68,
           flexDirection: "row",
           alignItems: "center",
-          gap: 14,
-          paddingHorizontal: gutter,
-          backgroundColor:
-            pressed || selected ? tokens.secondary : hovered ? tokens.accent : "transparent",
+          gap: wide ? 12 : 12,
+          paddingHorizontal: wide ? 12 : gutter,
+          backgroundColor: selected ? tokens.secondary : pressed || hovered ? tokens.accent : "transparent",
+          borderLeftWidth: wide ? 2 : 0,
+          borderLeftColor: selected ? tokens.foreground : "transparent",
         })}
       >
-        {selecting ? (
-          <FadeIn duration={160}>
-            <Icon
-              name={selected ? "circle-check" : "plus"}
-              size={20}
-              color={selected ? tokens.foreground : tokens.mutedForeground}
-            />
-          </FadeIn>
+        {selecting || wide ? (
+          <Pressable onPress={() => onCheck(row)} hitSlop={8} accessibilityRole="checkbox" accessibilityState={{ checked }}>
+            <View
+              style={{
+                width: 18,
+                height: 18,
+                borderRadius: 5,
+                borderWidth: 1.5,
+                borderColor: checked ? tokens.foreground : tokens.border,
+                backgroundColor: checked ? tokens.foreground : "transparent",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {checked ? <Icon name="check" size={12} color={tokens.background} /> : null}
+            </View>
+          </Pressable>
         ) : null}
-        <ArtworkImage source={artwork} songId={song.id} size={44} />
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text numberOfLines={1} style={{ color: tokens.foreground, fontSize: 16, fontWeight: "500" }}>
+        <ArtworkImage source={art} songId={song.id} size={wide ? 36 : 44} />
+        <View style={{ flex: 1, minWidth: 0, gap: wide ? 1 : 3 }}>
+          <Text numberOfLines={1} style={{ color: tokens.foreground, fontSize: wide ? 14 : 15, fontWeight: "600" }}>
             {song.title}
           </Text>
-          <Text numberOfLines={1} style={{ color: tokens.mutedForeground, fontSize: 14 }}>
-            {meta}
+          <Text numberOfLines={1} style={{ color: tokens.mutedForeground, fontSize: wide ? 12 : 13 }}>
+            {[formatArtists(song) || "-", wide ? null : song.album].filter(Boolean).join(" · ")}
           </Text>
+          {!wide ? (
+            <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
+              {[lyr, stm, ana].map((c, i) => (
+                <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tone(c.tone === "run" ? "ok" : c.tone) }} />
+                  <Text numberOfLines={1} style={{ color: tokens.mutedForeground, fontSize: 11 }}>{c.label}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
         </View>
-        <Text style={{ color: tokens.mutedForeground, fontSize: 14, fontVariant: ["tabular-nums"] }}>
+        {wide && cols.album ? (
+          <Text numberOfLines={1} style={{ width: cols.albumWidth, color: tokens.mutedForeground, fontSize: 12 }}>
+            {song.album ?? ""}
+          </Text>
+        ) : null}
+        {wide && cols.chips ? (
+          <>
+            <View style={{ width: 132 }}>
+              <StatusChip compact {...lyr} />
+            </View>
+            <View style={{ width: 112 }}>
+              <StatusChip compact {...stm} />
+            </View>
+            <View style={{ width: 106 }}>
+              <StatusChip compact {...ana} />
+            </View>
+          </>
+        ) : wide ? (
+          <View style={{ width: 84, flexDirection: "row", gap: 10, alignItems: "center" }}>
+            {([["list-music", lyr], ["mic-vocal", stm], ["audio-waveform", ana]] as const).map(([icon, c]) => (
+              <View
+                key={icon}
+                accessibilityLabel={c.label}
+                // @ts-expect-error title is a react-native-web prop (tooltip on hover)
+                title={c.label}
+              >
+                <Icon name={icon} size={16} color={c.tone === "muted" ? tokens.border : tone(c.tone === "run" ? "ok" : c.tone)} />
+              </View>
+            ))}
+          </View>
+        ) : null}
+        <View style={{ width: 18, alignItems: "center" }}>
+          {running ? (
+            <StatusChip compact tone="run" label="" title={tm(`step.${running.step ?? "queued"}`)} />
+          ) : failed ? (
+            <Icon name="alert-circle" size={14} color={tone("bad")} />
+          ) : row.issues.length > 0 || row.duplicates > 1 ? (
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tone("warn") }} />
+          ) : null}
+        </View>
+        <Text style={{ width: 40, textAlign: "right", color: tokens.mutedForeground, fontSize: 12, fontVariant: ["tabular-nums"] }}>
           {formatDuration(song.duration)}
         </Text>
       </Pressable>
     );
   },
 );
-SongManagementRow.displayName = "SongManagementRow";
+Row.displayName = "ManageRow";
 
-/** Uma opção que se liga e desliga (filtros): linha simples com um visto. */
-const ToggleCheckRow = ({
-  label,
-  checked,
-  onPress,
-  first,
-}: {
-  label: string;
-  checked: boolean;
-  onPress: () => void;
-  first: boolean;
-}) => {
+const Pill = ({ label, count, active, onPress }: { label: string; count: number; active: boolean; onPress: () => void }) => {
   const { tokens } = useTheme();
   return (
-    <SettingsRow
-      first={first}
-      label={label}
-      onPress={() => {
-        haptics.select();
-        onPress();
-      }}
-      trailing={
-        <View style={{ width: 20, height: 20 }}>
-          {checked ? <Icon name="check" size={20} color={tokens.foreground} /> : null}
-        </View>
-      }
-    />
-  );
-};
-
-const FiltersSheet = ({
-  visible,
-  onClose,
-  filters,
-  onChange,
-  codecs,
-}: {
-  visible: boolean;
-  onClose: () => void;
-  filters: SongFilterState;
-  onChange: (next: SongFilterState) => void;
-  codecs: string[];
-}) => {
-  const t = useT();
-  const { tokens } = useTheme();
-
-  const toggle = (list: string[], value: string): string[] =>
-    list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value];
-
-  return (
-    <BottomSheet visible={visible} onClose={onClose}>
-      <View style={{ paddingHorizontal: 20, paddingVertical: 8, gap: 24 }}>
-        <View style={{ flexDirection: "row", alignItems: "center" }}>
-          <Text style={{ flex: 1, color: tokens.foreground, fontSize: 20, fontWeight: "700" }}>
-            {t("native.settings.songs.filtersTitle")}
-          </Text>
-          {activeSheetFilters(filters) > 0 ? (
-            <Pressable
-              accessibilityRole="button"
-              hitSlop={10}
-              onPress={() => onChange({ ...filters, qualities: [], codecs: [] })}
-            >
-              <Text style={{ color: tokens.mutedForeground, fontSize: 14, fontWeight: "600" }}>
-                {t("native.settings.songs.filtersClear")}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-        <SettingsSection title={t(`${TABLE_KEY}.filterByQuality`)}>
-          {(["lossless", "lossy"] as const).map((value, index) => (
-            <ToggleCheckRow
-              key={value}
-              first={index === 0}
-              label={
-                value === "lossless"
-                  ? t(`${TABLE_KEY}.qualityLossless`)
-                  : t(`${TABLE_KEY}.qualityLossy`)
-              }
-              checked={filters.qualities.includes(value)}
-              onPress={() => onChange({ ...filters, qualities: toggle(filters.qualities, value) })}
-            />
-          ))}
-        </SettingsSection>
-        {codecs.length > 0 ? (
-          <SettingsSection title={t(`${TABLE_KEY}.filterByCodec`)}>
-            {codecs.map((value, index) => (
-              <ToggleCheckRow
-                key={value}
-                first={index === 0}
-                label={value.toUpperCase()}
-                checked={filters.codecs.includes(value)}
-                onPress={() => onChange({ ...filters, codecs: toggle(filters.codecs, value) })}
-              />
-            ))}
-          </SettingsSection>
-        ) : null}
-      </View>
-    </BottomSheet>
-  );
-};
-
-/** Acção de texto pequena (Filtros, Seleccionar, Apagar). */
-const TextAction = ({
-  label,
-  onPress,
-  destructive = false,
-}: {
-  label: string;
-  onPress: () => void;
-  destructive?: boolean;
-}) => {
-  const { tokens, ink } = useTheme();
-  return (
-    <Pressable accessibilityRole="button" hitSlop={10} onPress={onPress}>
-      {({ pressed }) => (
-        <Text
-          style={{
-            color: destructive ? ink.destructive : tokens.foreground,
-            fontSize: 15,
-            fontWeight: "600",
-            opacity: pressed ? 0.6 : 1,
-          }}
-        >
-          {label}
-        </Text>
-      )}
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        height: 30,
+        paddingHorizontal: 12,
+        borderRadius: 999,
+        borderWidth: 1,
+        borderColor: active ? tokens.primary : tokens.border,
+        backgroundColor: active ? tokens.primary : hovered ? tokens.accent : "transparent",
+        opacity: count === 0 && !active ? 0.5 : 1,
+      })}
+    >
+      <Text style={{ color: active ? tokens.primaryForeground : tokens.foreground, fontSize: 12, fontWeight: "600" }}>{label}</Text>
+      <Text style={{ color: active ? tokens.primaryForeground : tokens.mutedForeground, fontSize: 12, fontVariant: ["tabular-nums"] }}>{count}</Text>
     </Pressable>
   );
 };
 
 export default function SongsManagementScreen() {
   const t = useT();
-  const { tokens, ink } = useTheme();
+  const tm = useTm();
+  const { tokens } = useTheme();
   const gutter = useGutter();
-  const bottomPadding = useContentBottomPadding();
   const topPadding = useContentTopPadding();
+  const bottomPadding = useContentBottomPadding();
   const errorMessage = useApiErrorMessage();
 
   const songsQuery = useSongsInfinite();
+  const index = useManageIndex();
   const deleteSong = useDeleteSong();
 
-  const [filters, setFilters] = useState<SongFilterState>(EMPTY_SONG_FILTERS);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [selection, setSelection] = useState<Set<number>>(() => new Set());
+  // A largura do painel das Definições: no computador, a área principal
+  // menos a coluna das secções; no telefone, a janela.
+  const containerWidth = useContainerWidth();
+  const desktop = useDesktopShell();
+  const width = Math.max(0, containerWidth - (desktop ? NAV_WIDTH : 0));
+  const wide = width >= WIDE;
+  const panelWidth = Math.round(Math.min(600, Math.max(420, width * 0.4)));
+  const listWidth = wide ? width - panelWidth : width;
+  const cols = useMemo<Cols>(
+    () => ({ album: listWidth >= 760, albumWidth: Math.round(listWidth * 0.18), chips: listWidth >= 1040 }),
+    [listWidth],
+  );
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<ProblemFilter>("all");
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "added", desc: true });
+  const [checked, setChecked] = useState<Set<number>>(() => new Set());
   const [selecting, setSelecting] = useState(false);
+  const [pickedId, setOpenId] = useState<number | null>(null);
+  const [tab, setTab] = useState<InspectorTab>("lyrics");
+  const [toast, setToast] = useState<ToastState | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<Song | null>(null);
   const [toolOpen, setToolOpen] = useState(false);
+  const toastSeq = useRef(0);
+  const list = useRef<FlatList<SongRowModel>>(null);
+  const search = useRef<TextInput>(null);
 
-  const query = filters.query ?? "";
-  const { lookups, isSearching } = useSongLibrarySearch(query);
+  const notify = useCallback((next: Omit<ToastState, "id">) => setToast({ ...next, id: ++toastSeq.current }), []);
+  const clearToast = useCallback(() => setToast(null), []);
+  const { run, busy } = useReprocess(notify);
 
-  const pages = useMemo(() => songsQuery.data?.pages.flat() ?? [], [songsQuery.data]);
-  const loadedSongs = useMemo(() => mergeLookups(pages, lookups), [pages, lookups]);
-  const filtered = useMemo(() => filterSongs(loadedSongs, filters), [loadedSongs, filters]);
-  const codecs = useMemo(() => codecOptions(loadedSongs), [loadedSongs]);
-  const filtering = hasTextFilter(filters) || activeSheetFilters(filters) > 0;
+  const seedOps = index.data?.operations;
+  const opsQuery = useOperations(seedOps);
+  const ops = useMemo(() => opsQuery.data?.operations ?? seedOps ?? [], [opsQuery.data, seedOps]);
 
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = songsQuery;
-  const loadMore = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
-
-  // The rest of the library loads on by itself (500 per page; the owner has
-  // ~1500, so two more requests): the count is the real one and a filter
-  // sees every song instead of "scroll to find it". Past AUTO_PAGES only a
-  // filter or the end of the list asks for more.
   const pageCount = songsQuery.data?.pages.length ?? 0;
   useEffect(() => {
-    if (filtering || pageCount < AUTO_PAGES) loadMore();
-  }, [filtering, pageCount, loadMore]);
+    if (hasNextPage && !isFetchingNextPage && pageCount < AUTO_PAGES) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, pageCount, fetchNextPage]);
 
-  const selectedSongs = useMemo(
-    () => filtered.filter((song) => selection.has(song.id)),
-    [filtered, selection],
+  const songs = useMemo(() => songsQuery.data?.pages.flat() ?? [], [songsQuery.data]);
+  const statuses = useMemo(() => {
+    const map = new Map<number, SongStatus>();
+    for (const s of index.data?.songs ?? []) map.set(s.id, s);
+    return map;
+  }, [index.data]);
+  const rows = useMemo(() => buildRows(songs, statuses, ops), [songs, statuses, ops]);
+  const textRows = useMemo(() => rows.filter((r) => textMatches(r.song, query)), [rows, query]);
+  const counts = useMemo(() => problemCounts(textRows), [textRows]);
+  const visible = useMemo(
+    () => sortRows(textRows.filter((r) => matchesProblem(r, filter)), sort.key, sort.desc),
+    [textRows, filter, sort],
   );
+  // No computador o painel mostra sempre uma música: a primeira da lista.
+  const openId = pickedId ?? (wide ? (visible[0]?.song.id ?? null) : null);
+  const openRow = useMemo(() => rows.find((r) => r.song.id === openId) ?? null, [rows, openId]);
+  const checkedRows = useMemo(() => rows.filter((r) => checked.has(r.song.id)), [rows, checked]);
 
-  const toggleSelection = useCallback((id: SongId) => {
+  const open = useCallback((song: Song | SongRowModel) => {
+    const id = "song" in song ? song.song.id : song.id;
+    setOpenId(id);
+  }, []);
+
+  const toggle = useCallback((id: SongId) => {
     haptics.select();
-    setSelection((previous) => {
-      const next = new Set(previous);
+    setChecked((prev) => {
+      const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
@@ -336,212 +321,375 @@ export default function SongsManagementScreen() {
   }, []);
 
   const clearSelection = useCallback(() => {
-    setSelection(new Set());
+    setChecked(new Set());
     setSelecting(false);
   }, []);
 
-  const runBulkDelete = async (): Promise<void> => {
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      // Sequential: the server has no bulk route and each delete cascades.
-      for (const song of selectedSongs) {
-        await deleteSong.mutateAsync(song.id);
+  const onPress = useCallback(
+    (row: SongRowModel) => {
+      if (selecting && !wide) toggle(row.song.id);
+      else open(row);
+    },
+    [selecting, wide, toggle, open],
+  );
+  const onLongPress = useCallback(
+    (row: SongRowModel) => {
+      haptics.press();
+      setSelecting(true);
+      toggle(row.song.id);
+    },
+    [toggle],
+  );
+  const onCheck = useCallback(
+    (row: SongRowModel) => {
+      setSelecting(true);
+      toggle(row.song.id);
+    },
+    [toggle],
+  );
+
+  const moveCursor = useCallback(
+    (delta: number) => {
+      if (visible.length === 0) return;
+      const at = visible.findIndex((r) => r.song.id === openId);
+      const next = Math.max(0, Math.min(visible.length - 1, (at < 0 ? -1 : at) + delta));
+      setOpenId(visible[next].song.id);
+      list.current?.scrollToIndex({ index: next, viewPosition: 0.4, animated: true });
+    },
+    [visible, openId],
+  );
+
+  // Teclado (web, computador). As setas são do editor da letra quando ele
+  // está à vista; j/k movem sempre na lista.
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined" || !wide) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping()) {
+        if (e.key === "Escape") (document.activeElement as HTMLElement | null)?.blur?.();
+        return;
       }
+      const mod = e.metaKey || e.ctrlKey;
+      const editorOwnsArrows = tab === "lyrics" && openRow != null;
+      if (mod && (e.key === "a" || e.key === "A")) {
+        e.preventDefault();
+        setSelecting(true);
+        setChecked(new Set(visible.map((r) => r.song.id)));
+        return;
+      }
+      if (mod || e.altKey) return;
+      switch (e.key) {
+        case "j":
+          moveCursor(1);
+          break;
+        case "k":
+          moveCursor(-1);
+          break;
+        case "ArrowDown":
+          if (editorOwnsArrows) return;
+          moveCursor(1);
+          break;
+        case "ArrowUp":
+          if (editorOwnsArrows) return;
+          moveCursor(-1);
+          break;
+        case "x":
+          if (openId != null) onCheck({ song: { id: openId } } as SongRowModel);
+          break;
+        case "f":
+          search.current?.focus();
+          break;
+        case "1":
+          setTab("lyrics");
+          break;
+        case "2":
+          setTab("process");
+          break;
+        case "3":
+          setTab("details");
+          break;
+        case "Escape":
+          if (checked.size > 0) clearSelection();
+          else if (filter !== "all") setFilter("all");
+          else return;
+          break;
+        default:
+          return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [wide, tab, openRow, visible, moveCursor, openId, onCheck, checked.size, clearSelection, filter]);
+
+  const bulk = async (stage: Stage) => {
+    if (stage === "refine") {
+      // "Tempos": sincronizar as só-texto, acertar as sincronizadas.
+      const sync = checkedRows.filter((r) => timingStage(r) === "sync").map((r) => r.song.id);
+      const refine = checkedRows.filter((r) => timingStage(r) === "refine").map((r) => r.song.id);
+      if (sync.length) await run(sync, "sync");
+      if (refine.length) await run(refine, "refine");
+      return;
+    }
+    await run(checkedRows.map((r) => r.song.id), stage);
+  };
+
+  const runBulkDelete = async () => {
+    setDeleting(true);
+    try {
+      for (const row of checkedRows) await deleteSong.mutateAsync(row.song.id);
       haptics.success();
       clearSelection();
-      setConfirmDelete(false);
-    } catch (error) {
-      haptics.error();
-      setConfirmDelete(false);
-      setDeleteError(errorMessage(error));
+    } catch (e) {
+      notify({ text: errorMessage(e), tone: "bad" });
     } finally {
       setDeleting(false);
+      setConfirmDelete(false);
     }
   };
 
-  const onRowPress = useCallback(
-    (song: Song) => (selecting ? toggleSelection(song.id) : setEditing(song)),
-    [selecting, toggleSelection],
-  );
-  const onRowLongPress = useCallback(
-    (song: Song) => {
-      haptics.press();
-      setSelecting(true);
-      toggleSelection(song.id);
-    },
-    [toggleSelection],
-  );
-
   const renderRow = useCallback(
-    ({ item }: { item: Song }) => (
-      <SongManagementRow
-        song={item}
-        selected={selection.has(item.id)}
+    ({ item }: { item: SongRowModel }) => (
+      <Row
+        row={item}
+        wide={wide}
+        cols={cols}
+        selected={wide && item.song.id === openId}
+        checked={checked.has(item.song.id)}
         selecting={selecting}
         gutter={gutter}
-        onPress={onRowPress}
-        onLongPress={onRowLongPress}
+        onPress={onPress}
+        onLongPress={onLongPress}
+        onCheck={onCheck}
       />
     ),
-    [selecting, selection, gutter, onRowPress, onRowLongPress],
+    [wide, cols, openId, checked, selecting, gutter, onPress, onLongPress, onCheck],
   );
 
-  const title = (
-    <PageTitle style={{ paddingHorizontal: gutter }}>
-      {t("components.music.Settings.SongsPage.title")}
-    </PageTitle>
-  );
+  const title = t("components.music.Settings.SongsPage.title");
 
   if (songsQuery.isLoading || songsQuery.error) {
     return (
       <View style={{ flex: 1, backgroundColor: tokens.background, paddingTop: topPadding, gap: 20 }}>
-        {title}
-        <PageState
-          loading={songsQuery.isLoading}
-          error={songsQuery.error}
-          onRetry={() => void songsQuery.refetch()}
-          skeleton={<ListSkeleton rows={10} />}
-        />
+        <PageTitle style={{ paddingHorizontal: gutter }}>{title}</PageTitle>
+        <PageState loading={songsQuery.isLoading} error={songsQuery.error} onRetry={() => void songsQuery.refetch()} skeleton={<ListSkeleton rows={10} />} />
       </View>
     );
   }
 
-  const countLabel = t("native.downloads.songCount", {
-    count: filtering ? filtered.length : pages.length,
-  });
-  const sheetCount = activeSheetFilters(filters);
+  const running = ops.filter(isActive).length;
+  const sortLabel = `${tm(`sort.${sort.key}`)} ${sort.desc ? "↓" : "↑"}`;
+
+  const sortButton = (
+    <Btn
+      small
+      label={sortLabel}
+      onPress={() =>
+        setSort((s) => {
+          // Cada toque: a mesma chave ao contrário, depois a seguinte.
+          if (s.desc) return { key: s.key, desc: false };
+          const next = SORTS[(SORTS.indexOf(s.key) + 1) % SORTS.length];
+          return { key: next, desc: next === "added" || next === "updated" };
+        })
+      }
+    />
+  );
+
+  const header = (
+    <View style={{ gap: 12, paddingHorizontal: wide ? 16 : gutter, paddingBottom: 10, paddingTop: wide ? 4 : 0 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <PageTitle style={{ flex: 1 }}>{title}</PageTitle>
+        {running > 0 ? <StatusChip tone="run" label={`${tm("filters.running")} · ${running}`} /> : null}
+      </View>
+      <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+        <View
+          style={{
+            flex: 1,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            height: 36,
+            paddingHorizontal: 10,
+            borderRadius: RADIUS,
+            borderWidth: 1,
+            borderColor: tokens.input,
+            backgroundColor: tokens.card,
+          }}
+        >
+          <Icon name="search" size={16} color={tokens.mutedForeground} />
+          <TextInput
+            ref={search}
+            value={query}
+            onChangeText={setQuery}
+            placeholder={t("native.settings.songs.search")}
+            placeholderTextColor={tokens.mutedForeground}
+            autoCorrect={false}
+            style={{ flex: 1, color: tokens.foreground, fontSize: 14, height: 34 }}
+          />
+          {query ? (
+            <Pressable onPress={() => setQuery("")} hitSlop={8} accessibilityRole="button">
+              <Icon name="x" size={14} color={tokens.mutedForeground} />
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+        {PROBLEM_FILTERS.map((f) => (
+          <Pill key={f} label={tm(`filters.${f}`)} count={counts[f]} active={filter === f} onPress={() => setFilter(f === filter ? "all" : f)} />
+        ))}
+      </ScrollView>
+      {checked.size > 0 ? (
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 6,
+            padding: 8,
+            borderRadius: RADIUS + 2,
+            backgroundColor: tokens.secondary,
+          }}
+        >
+          <Text style={{ color: tokens.foreground, fontSize: 13, fontWeight: "700", marginRight: 4 }}>
+            {tm("selection.selected", { count: checked.size })}
+          </Text>
+          <Btn small variant="subtle" icon="clock" label={tm("stageShort.refine")} hint={tm("desc.refine")} onPress={() => void bulk("refine")} busy={busy?.startsWith("refine") || busy?.startsWith("sync")} />
+          <Btn small variant="subtle" icon="refresh-cw" label={tm("stageShort.align")} hint={tm("desc.align")} onPress={() => void bulk("align")} busy={busy?.startsWith("align")} />
+          <Btn small variant="subtle" icon="audio-waveform" label={tm("stageShort.separate")} hint={tm("desc.separate")} onPress={() => void bulk("separate")} busy={busy?.startsWith("separate")} />
+          <Btn small variant="subtle" icon="sparkles" label={tm("stageShort.transcribe")} hint={tm("desc.transcribe")} onPress={() => void bulk("transcribe")} busy={busy?.startsWith("transcribe")} />
+          <Btn small variant="subtle" icon="audio-waveform" label={tm("stageShort.analysis")} hint={tm("desc.analysis")} onPress={() => void bulk("analysis")} busy={busy?.startsWith("analysis")} />
+          {IMPORT_ACTIONS_AVAILABLE ? <SearchLyricsAgain compact songIds={checkedRows.map((r) => r.song.id)} notify={notify} /> : null}
+          <View style={{ flex: 1 }} />
+          <Btn small variant="danger" icon="trash" label={t(`${TABLE_KEY}.deleteSelected`)} onPress={() => setConfirmDelete(true)} />
+          <Btn small icon="x" label={tm("selection.clear")} onPress={clearSelection} hint="Esc" />
+        </View>
+      ) : wide ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Text style={{ flex: 1, color: tokens.mutedForeground, fontSize: 12, fontVariant: ["tabular-nums"] }}>
+            {t("native.downloads.songCount", { count: visible.length })}
+            {hasNextPage || index.isFetching ? " …" : ""}
+          </Text>
+          {sortButton}
+          {visible.length > 0 ? (
+            <Btn small label={tm("selection.selectAll", { count: visible.length })} onPress={() => setChecked(new Set(visible.map((r) => r.song.id)))} hint="⌘A" />
+          ) : null}
+          <Btn small label={t("native.settings.advanced")} onPress={() => setToolOpen(true)} />
+        </View>
+      ) : (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Text style={{ flex: 1, color: tokens.mutedForeground, fontSize: 12 }}>
+            {t("native.downloads.songCount", { count: visible.length })}
+            {hasNextPage || index.isFetching ? " …" : ""}
+          </Text>
+          {sortButton}
+          <Btn
+            small
+            label={selecting ? t("native.settings.songs.selectionCancel") : t("native.settings.songs.selectionStart")}
+            onPress={() => (selecting ? clearSelection() : setSelecting(true))}
+          />
+        </View>
+      )}
+      {index.error ? (
+        <Pressable onPress={() => void index.refetch()}>
+          <Text style={{ color: tokens.mutedForeground, fontSize: 12 }}>
+            {errorMessage(index.error)} · {tm("retry")}
+          </Text>
+        </Pressable>
+      ) : null}
+      {wide ? (
+        <View style={{ flexDirection: "row", gap: 12, paddingHorizontal: 12, paddingTop: 4 }}>
+          <View style={{ width: 18 }} />
+          <View style={{ width: 36 }} />
+          <ColHead label={tm("col.title")} flex onPress={() => setSort((s) => ({ key: "title", desc: s.key === "title" ? !s.desc : false }))} />
+          {cols.album ? (
+            <ColHead label={tm("col.album")} width={cols.albumWidth} onPress={() => setSort((s) => ({ key: "album", desc: s.key === "album" ? !s.desc : false }))} />
+          ) : null}
+          {cols.chips ? (
+            <>
+              <ColHead label={tm("col.lyrics")} width={132} onPress={() => setSort((s) => ({ key: "lyrics", desc: s.key === "lyrics" ? !s.desc : false }))} />
+              <ColHead label={tm("col.voice")} width={112} />
+              <ColHead label={tm("col.analysis")} width={106} />
+            </>
+          ) : (
+            <ColHead label={tm("col.status")} width={84} onPress={() => setSort((s) => ({ key: "lyrics", desc: s.key === "lyrics" ? !s.desc : false }))} />
+          )}
+          <View style={{ width: 18 }} />
+          <ColHead label={tm("col.duration")} width={40} onPress={() => setSort((s) => ({ key: "duration", desc: s.key === "duration" ? !s.desc : true }))} />
+        </View>
+      ) : null}
+    </View>
+  );
+
+  const listView = (
+    <FlatList
+      ref={list}
+      data={visible}
+      keyExtractor={(r) => String(r.song.id)}
+      renderItem={renderRow}
+      getItemLayout={(_, i) => ({ length: wide ? 52 : 68, offset: (wide ? 52 : 68) * i, index: i })}
+      initialNumToRender={20}
+      windowSize={11}
+      removeClippedSubviews
+      onScrollToIndexFailed={() => {}}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ paddingBottom: bottomPadding + 24 }}
+      ListEmptyComponent={
+        index.isLoading ? (
+          <ListSkeleton rows={8} />
+        ) : (
+          <PageState loading={false} empty emptyIcon="music" emptyText={t(`${TABLE_KEY}.noMatchesInLibrary`)} />
+        )
+      }
+      ListFooterComponent={isFetchingNextPage ? <ListSkeleton rows={3} /> : null}
+    />
+  );
 
   return (
-    <View style={{ flex: 1, backgroundColor: tokens.background }}>
-      <FlatList
-        data={filtered}
-        keyExtractor={(song) => String(song.id)}
-        renderItem={renderRow}
-        getItemLayout={(_, index) => ({ length: ROW_HEIGHT, offset: ROW_HEIGHT * index, index })}
-        initialNumToRender={16}
-        windowSize={11}
-        removeClippedSubviews
-        onEndReached={loadMore}
-        onEndReachedThreshold={1.5}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        contentContainerStyle={{ paddingTop: topPadding, paddingBottom: bottomPadding }}
-        ListHeaderComponent={
-          <View style={{ gap: 16, paddingBottom: 12 }}>
-            {title}
-            <View style={{ paddingHorizontal: gutter, gap: 14 }}>
-              <SearchField
-                value={query}
-                onChangeText={(value) => setFilters({ ...filters, query: value })}
-                placeholder={t("native.settings.songs.search")}
-              />
-              {/* Uma linha: a contagem à esquerda, as duas acções à direita.
-                  Com algo seleccionado, a linha passa a ser a da selecção. */}
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 20, minHeight: 24 }}>
-                {selectedSongs.length > 0 ? (
-                  <>
-                    <Text style={{ flex: 1, color: tokens.foreground, fontSize: 15, fontWeight: "600" }}>
-                      {t(`${TABLE_KEY}.songsSelected`, { count: selectedSongs.length })}
-                    </Text>
-                    <TextAction label={t("native.settings.songs.selectionCancel")} onPress={clearSelection} />
-                    <TextAction
-                      destructive
-                      label={t(`${TABLE_KEY}.deleteSelected`)}
-                      onPress={() => setConfirmDelete(true)}
-                    />
-                  </>
-                ) : (
-                  <>
-                    <Text
-                      style={{
-                        flex: 1,
-                        color: tokens.mutedForeground,
-                        fontSize: 14,
-                        fontVariant: ["tabular-nums"],
-                      }}
-                    >
-                      {countLabel}
-                      {isSearching || hasNextPage ? " …" : ""}
-                    </Text>
-                    <TextAction
-                      label={
-                        sheetCount > 0
-                          ? `${t("native.settings.songs.filtersTitle")} (${sheetCount})`
-                          : t("native.settings.songs.filtersTitle")
-                      }
-                      onPress={() => setFiltersOpen(true)}
-                    />
-                    <TextAction
-                      label={
-                        selecting
-                          ? t("native.settings.songs.selectionCancel")
-                          : t("native.settings.songs.selectionStart")
-                      }
-                      onPress={() => (selecting ? clearSelection() : setSelecting(true))}
-                    />
-                  </>
-                )}
+    <View style={{ flex: 1, backgroundColor: tokens.background, paddingTop: topPadding }}>
+      {wide ? (
+        <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            {header}
+            {listView}
+          </View>
+          <View style={{ width: panelWidth, borderLeftWidth: 1, borderLeftColor: tokens.border }}>
+            {openRow ? (
+              <Inspector row={openRow} allRows={rows} tab={tab} onTab={setTab} wide onOpen={open} notify={notify} />
+            ) : (
+              <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 32 }}>
+                <Text style={{ color: tokens.mutedForeground, fontSize: 14, textAlign: "center" }}>{tm("pick")}</Text>
               </View>
-              {deleteError ? (
-                <Text style={{ color: ink.destructive, fontSize: 14 }}>{deleteError}</Text>
-              ) : null}
+            )}
+          </View>
+        </View>
+      ) : (
+        <View style={{ flex: 1 }}>
+          {header}
+          {listView}
+        </View>
+      )}
+
+      {!wide ? (
+        <Modal visible={openRow != null} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setOpenId(null)}>
+          {openRow ? (
+            <View style={{ flex: 1, backgroundColor: tokens.background, paddingTop: Platform.OS === "android" ? 12 : 0 }}>
+              <Inspector row={openRow} allRows={rows} tab={tab} onTab={setTab} wide={false} onClose={() => setOpenId(null)} onOpen={open} notify={notify} />
+              <Toast toast={toast} onDone={clearToast} />
             </View>
-          </View>
-        }
-        ListEmptyComponent={
-          <PageState
-            loading={false}
-            empty
-            emptyIcon="music"
-            emptyText={t(`${TABLE_KEY}.noMatchesInLibrary`)}
-          />
-        }
-        ListFooterComponent={
-          <View style={{ gap: 28, paddingTop: 8 }}>
-            {isFetchingNextPage ? <ListSkeleton rows={3} /> : null}
-            {/* A ferramenta das etiquetas não mexe na biblioteca: em baixo,
-                em "Avançado", fora do caminho. */}
-            <SettingsSection
-              title={t("native.settings.advanced")}
-              style={{ marginHorizontal: gutter, marginTop: 20 }}
-            >
-              <SettingsRow
-                first
-                label={t("native.settings.songs.metadataToolTitle")}
-                detail={t("native.settings.songs.metadataToolDescription")}
-                onPress={() => setToolOpen(true)}
-              />
-            </SettingsSection>
-          </View>
-        }
-      />
-
-      <FiltersSheet
-        visible={filtersOpen}
-        onClose={() => setFiltersOpen(false)}
-        filters={filters}
-        onChange={setFilters}
-        codecs={codecs}
-      />
-
-      {editing ? (
-        <SongEditDialog song={editing} visible onClose={() => setEditing(null)} />
+          ) : null}
+        </Modal>
       ) : null}
 
-      <MetadataModifierDialog visible={toolOpen} onClose={() => setToolOpen(false)} />
+      <Toast toast={toast} onDone={clearToast} />
 
+      <MetadataModifierDialog visible={toolOpen} onClose={() => setToolOpen(false)} />
       <ConfirmDialog
         visible={confirmDelete}
-        title={
-          selectedSongs.length === 1
-            ? t(`${DELETE_KEY}.areYouSure`)
-            : t(`${DELETE_KEY}.areYouSureMultiple`, { count: selectedSongs.length })
-        }
+        title={checkedRows.length === 1 ? t(`${DELETE_KEY}.areYouSure`) : t(`${DELETE_KEY}.areYouSureMultiple`, { count: checkedRows.length })}
         message={
-          selectedSongs.length === 1
-            ? t(`${DELETE_KEY}.areYouSureDescription`, { title: selectedSongs[0]?.title ?? "" })
-            : t(`${DELETE_KEY}.areYouSureDescriptionMultiple`, { count: selectedSongs.length })
+          checkedRows.length === 1
+            ? t(`${DELETE_KEY}.areYouSureDescription`, { title: checkedRows[0]?.song.title ?? "" })
+            : t(`${DELETE_KEY}.areYouSureDescriptionMultiple`, { count: checkedRows.length })
         }
         confirmLabel={t(`${DELETE_KEY}.delete`)}
         destructive
@@ -552,3 +700,24 @@ export default function SongsManagementScreen() {
     </View>
   );
 }
+
+const ColHead = ({
+  label,
+  flex = false,
+  width,
+  onPress,
+}: {
+  label: string;
+  flex?: boolean;
+  width?: number;
+  onPress?: () => void;
+}) => {
+  const { tokens } = useTheme();
+  return (
+    <Pressable onPress={onPress} disabled={!onPress} style={{ flex: flex ? 1 : undefined, width }}>
+      <Text numberOfLines={1} style={{ color: tokens.mutedForeground, fontSize: 11, fontWeight: "700", letterSpacing: 0.5, textTransform: "uppercase" }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+};

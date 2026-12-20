@@ -1199,7 +1199,239 @@
         "count": "{count, plural, one {# mākslinieks} other {# mākslinieki}}",
         "noPhoto": "bez foto"
       },
-      "advanced": "Papildu"
+      "advanced": "Papildu",
+      "manage": {
+        "filters": {
+          "all": "Visas",
+          "noLyrics": "Bez vārdiem",
+          "unsynced": "Bez laikiem",
+          "lowConfidence": "Šaubīgi laiki",
+          "rejected": "Vārdi noraidīti",
+          "noStems": "Bez atdalītas balss",
+          "stemsFailed": "Atdalīšana neizdevās",
+          "noAnalysis": "Bez analīzes",
+          "duplicates": "Dublikāti",
+          "metadata": "Trūkst metadatu",
+          "running": "Notiek",
+          "failedOps": "Neizdevās"
+        },
+        "sort": {
+          "label": "Kārtot",
+          "added": "Pievienotās",
+          "title": "Nosaukums",
+          "artist": "Izpildītājs",
+          "album": "Albums",
+          "duration": "Ilgums",
+          "lyrics": "Vārdi",
+          "updated": "Mainītās"
+        },
+        "col": {
+          "title": "Nosaukums",
+          "album": "Albums",
+          "lyrics": "Vārdi",
+          "voice": "Balss",
+          "analysis": "Analīze",
+          "duration": "Ilgums",
+          "status": "Statuss"
+        },
+        "lyrics": {
+          "none": "Bez vārdiem",
+          "plain": "Tikai teksts",
+          "synced": "Sinhronizēti",
+          "words": "Pa vārdam"
+        },
+        "stems": {
+          "none": "Bez balss",
+          "ready": "Balss atdalīta",
+          "running": "Atdala",
+          "failed": "Neizdevās"
+        },
+        "analysis": {
+          "none": "Bez analīzes",
+          "ready": "Analizēta",
+          "running": "Analizē",
+          "failed": "Neizdevās",
+          "stale": "Novecojusi"
+        },
+        "selection": {
+          "selected": "{count} atlasītas",
+          "selectAll": "Atlasīt redzamās {count}",
+          "clear": "Notīrīt"
+        },
+        "stage": {
+          "align": "Izlīdzināt vēlreiz",
+          "refine": "Precizēt pēc balss",
+          "sync": "Sinhronizēt pēc balss",
+          "transcribe": "Transkribēt no balss",
+          "translate": "Tulkot vēlreiz",
+          "separate": "Atdalīt balsi",
+          "analysis": "Analizēt vēlreiz"
+        },
+        "stageShort": {
+          "align": "Izlīdzināt",
+          "refine": "Precizēt",
+          "sync": "Sinhronizēt",
+          "transcribe": "Transkribēt",
+          "translate": "Tulkot",
+          "separate": "Atdalīt balsi",
+          "analysis": "Analizēt"
+        },
+        "desc": {
+          "align": "Ar izlīdzinātāju noliek katru vārdu vietā, tekstu nemainot.",
+          "refine": "Klausās balsi un izlabo katras rindas laikus.",
+          "sync": "Pievieno laikus vārdiem, kuriem ir tikai teksts.",
+          "transcribe": "Uzraksta vārdus no balss. Pašreizējie paliek iepriekšējās versijās.",
+          "separate": "Vēlreiz atdala balsi un instrumentālo daļu (mel-band-roformer-oms).",
+          "analysis": "Vēlreiz izmēra enerģiju, tempu un daļas.",
+          "translate": "Pieprasa jaunu tulkojumu."
+        },
+        "step": {
+          "queued": "Rindā",
+          "voice": "Sagatavo balsi",
+          "waiting_voice": "Gaida atdalīto balsi",
+          "align": "Izlīdzina",
+          "listen": "Klausās balsi",
+          "retime": "Precizē laikus",
+          "save": "Saglabā",
+          "translate": "Tulko",
+          "separating": "Atdala"
+        },
+        "op": {
+          "done": "Gatavs",
+          "failed": "Neizdevās",
+          "running": "Notiek",
+          "queue": "{count} priekšā rindā",
+          "noChange": "Bez izmaiņām: izlīdzinātājs nebija pietiekami pārliecināts.",
+          "rejected": "Balss atspēkoja vārdus: tie noņemti un saglabāti kā noraidīti.",
+          "applied": "Laiki izlaboti.",
+          "generated": "Vārdi uzrakstīti no balss ({count} rindas).",
+          "syncedLines": "{count} rindām ir laiki.",
+          "translated": "Jauns tulkojums saglabāts.",
+          "stale": "Ilgi nav ziņu",
+          "failedGeneric": "Neizdevās. Mēģini vēlreiz pēc brīža."
+        },
+        "result": {
+          "started": "Nosūtīti pieprasījumi: {count}",
+          "skipped": "Izlaisti {count}: {reasons}",
+          "rateLimited": "Sasniegts stundas limits. Mēģini vēlāk."
+        },
+        "reason": {
+          "no_lyrics": "nav vārdu",
+          "no_audio": "nav audio",
+          "already_synced": "jau sinhronizēti",
+          "not_found": "nav atrasta",
+          "rate_limited": "stundas limits"
+        },
+        "tab": {
+          "lyrics": "Vārdi",
+          "process": "Apstrāde",
+          "details": "Detaļas"
+        },
+        "pick": "Izvēlies dziesmu, lai redzētu un labotu visu, kas no tās iegūts.",
+        "close": "Aizvērt",
+        "editor": {
+          "play": "Atskaņot",
+          "pause": "Pauze",
+          "fromLine": "Atskaņot no šīs rindas",
+          "stamp": "Atzīmēt",
+          "stampHint": "Atzīmē izvēlēto rindu ar pašlaik dzirdamo laiku un pāriet uz nākamo",
+          "modeLines": "Rindas",
+          "modeText": "Teksts",
+          "undo": "Atsaukt",
+          "redo": "Atcelt atsaukšanu",
+          "save": "Saglabāt",
+          "saved": "Vārdi saglabāti",
+          "discard": "Atmest",
+          "all": "Viss",
+          "line": "Rinda",
+          "missing": "Rindas bez laika: {count}. Atzīmē tās vai noņem visus laikus, lai saglabātu tikai tekstu.",
+          "outOfOrder": "Dažas rindas nav secībā.",
+          "clearTimes": "Noņemt laikus",
+          "addLine": "Pievienot rindu",
+          "deleteLine": "Dzēst rindu",
+          "noLyrics": "Šai dziesmai vēl nav vārdu. Ieraksti vai ielīmē tos šeit vai pieprasi sadaļā Apstrāde.",
+          "placeholder": "Ieraksti vai ielīmē vārdus, pa rindai",
+          "lowLine": "Izlīdzinātājs neuzticas šai rindai",
+          "offset": "Nobīde {value}",
+          "bakeOffset": "Pārnest nobīdi uz laikiem",
+          "versions": "Iepriekšējās versijas",
+          "restore": "Atjaunot",
+          "restoreOriginal": "Laiki pirms precizēšanas pēc balss",
+          "deleteLyrics": "Dzēst vārdus",
+          "deleteTitle": "Dzēst vārdus?",
+          "deleteBody": "Tie paliek iepriekšējās versijās, un tos var atjaunot.",
+          "conflict": "Vārdi pa to laiku mainījās. Atvērta pašreizējā versija.",
+          "restored": "Versija atjaunota",
+          "cleared": "Vārdi dzēsti",
+          "keys": "↑↓ rinda · Enter atzīmē · [ ] ±0,1 s (Shift ±1 s) · P atskaņo no šejienes · Atstarpe atskaņot/pauze · ⌘S saglabā · ⌘Z atsauc",
+          "unsaved": "Nesaglabāts",
+          "now": "Tagad",
+          "otherSong": "Skan cita dziesma. Atskaņo šo, lai atzīmētu laikus.",
+          "time": "Laiks",
+          "text": "Teksts",
+          "noVersions": "Iepriekšēju versiju vēl nav."
+        },
+        "reason2": {
+          "manual": "Pirms labošanas ar roku",
+          "cleared": "Pirms dzēšanas",
+          "restore": "Pirms atjaunošanas",
+          "transcribe": "Pirms transkribēšanas",
+          "import": "Pirms atkārtotas meklēšanas",
+          "reprocess": "Pirms atkārtotas apstrādes"
+        },
+        "rejectedVersion": "Balss noraidīti",
+        "proc": {
+          "lyrics": "Vārdi",
+          "timing": "Laiki",
+          "voice": "Atdalītā balss",
+          "translation": "Tulkojumi",
+          "analysis": "Analīze",
+          "lines": "{count} rindas",
+          "words": "{count} rindas pa vārdam",
+          "low": "Šaubīgas rindas: {count}",
+          "refined": "Laiki precizēti pēc balss",
+          "checked": "Pārbaudīti pēc balss, bez izmaiņām",
+          "errorBefore": "Pirms precizēšanas novirze bija {ms} ms",
+          "rejected": "Balss noraidīti vārdi: {count}",
+          "model": "Modelis {model}",
+          "noTranslations": "Nav saglabātu tulkojumu",
+          "language": "Dziedāts valodā: {lang}",
+          "version": "Versija {version}",
+          "miss": "Nesen meklēts, nekas netika atrasts",
+          "none": "Vēl nekā",
+          "alignError": "Izlīdzinātājam neizdevās: {error}",
+          "stemsMissing": "Nav atdalītas balss",
+          "history": "Iepriekšējās versijas: {count}"
+        },
+        "marks": {
+          "transcribed": "Transkribēti no balss",
+          "voiceSync": "Sinhronizēti pēc balss",
+          "voiceRefine": "Precizēti pēc balss",
+          "manual": "Laboti ar roku",
+          "generated": "Ģenerēti laiki"
+        },
+        "details": {
+          "title": "Nosaukums",
+          "artists": "Izpildītāji",
+          "album": "Albums",
+          "year": "Gads",
+          "track": "Celiņš",
+          "save": "Saglabāt",
+          "saved": "Detaļas saglabātas",
+          "more": "Izpildītāji un vāks",
+          "file": "Fails",
+          "duplicates": "Līdzīgas bibliotēkā: {count}",
+          "showDuplicates": "Rādīt dublikātus"
+        },
+        "issue": {
+          "noArtist": "Nav izpildītāja",
+          "noAlbum": "Nav albuma",
+          "noArtwork": "Nav vāka",
+          "filenameTitle": "Nosaukums izskatās pēc faila nosaukuma"
+        },
+        "kbd": "j/k vai ↑↓ pārvietot · Enter atvērt · x atlasīt · f meklēt · Esc notīrīt",
+        "retry": "Mēģināt vēlreiz"
+      }
     },
     "jam": {
       "hostBadge": "Saimnieks",

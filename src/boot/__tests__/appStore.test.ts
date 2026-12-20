@@ -31,6 +31,8 @@ const FORBIDDEN_IN_APP = words(
   ["band", "camp"],
   ["yt-", "dlp"],
   ["import.", "omelhorsite"],
+  // A procura de letras da importação, pedida na gestão das músicas (só web).
+  ["library_", "enrichments"],
 );
 
 /** Where the import service finds lyrics, artist photos, bios and similar artists. */

@@ -297,6 +297,15 @@ importa os ficheiros do próprio utilizador (definições > importar, que chama
   serviço de importação) e os textos que falam disso vivem só em
   `src/features/montage/clipSource.web.ts`; o par nativo, `clipSource.ts`,
   diz `canFetchClips = false` e não chama nada.
+- A gestão das músicas (Definições > Músicas, `src/features/settings/manage/`)
+  só fala com o núcleo: estado, edição da letra e reprocessamento (alinhar,
+  acertar pela voz, transcrever, traduzir, separar a voz, analisar) servem as
+  apps nativas. O que passa pela importação ("Procurar a letra de novo",
+  `/library_enrichments`) e os créditos de origem vivem só em
+  `manage/importActions.web.tsx`; o par nativo, `importActions.tsx`, não
+  mostra nada. O serviço de importação recusa as apps nativas
+  (`403 web_only`), pelo User-Agent e pela sessão que o núcleo diz ter sido
+  aberta numa app nativa.
 - No desktop o link abre no browser do sistema pelo comando do shell
   `open_import_page` (`desktop/src-tauri/src/login.rs`), que só abre esse
   endereço fixo.
@@ -319,7 +328,7 @@ importa os ficheiros do próprio utilizador (definições > importar, que chama
 ```bash
 bunx expo export --platform ios --no-bytecode --output-dir /tmp/omsm-ios-export
 bunx expo export --platform android --no-bytecode --output-dir /tmp/omsm-android-export
-grep -i -o -E "spotify|youtube|soundcloud|bandcamp|yt-dlp|ytdlp|import\.omelhorsite|song_imports|external_search|rematch|match_candidates|artist_imports|artist_syncs|playlist_imports|itunes|lrclib|genius|deezer|last\.fm|audioscrobbler|musicbrainz|wikipedia\.org" -r /tmp/omsm-ios-export | sort | uniq -c
+grep -i -o -E "spotify|youtube|soundcloud|bandcamp|yt-dlp|ytdlp|import\.omelhorsite|song_imports|external_search|rematch|match_candidates|artist_imports|artist_syncs|playlist_imports|library_enrichments|itunes|lrclib|genius|deezer|last\.fm|audioscrobbler|musicbrainz|wikipedia\.org" -r /tmp/omsm-ios-export | sort | uniq -c
 grep -i -o -E "spotify|youtube|soundcloud|bandcamp|yt-dlp|ytdlp|import\.omelhorsite|song_imports|external_search|rematch|match_candidates|artist_imports|artist_syncs|playlist_imports|itunes" -r /tmp/omsm-android-export | sort | uniq -c
 ```
 

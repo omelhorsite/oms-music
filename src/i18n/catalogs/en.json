@@ -1199,7 +1199,239 @@
         "count": "{count, plural, one {# artist} other {# artists}}",
         "noPhoto": "no photo"
       },
-      "advanced": "Advanced"
+      "advanced": "Advanced",
+      "manage": {
+        "filters": {
+          "all": "All",
+          "noLyrics": "No lyrics",
+          "unsynced": "Not synced",
+          "lowConfidence": "Doubtful timing",
+          "rejected": "Lyrics rejected",
+          "noStems": "No vocal stems",
+          "stemsFailed": "Separation failed",
+          "noAnalysis": "No analysis",
+          "duplicates": "Duplicates",
+          "metadata": "Missing metadata",
+          "running": "Running",
+          "failedOps": "Failed"
+        },
+        "sort": {
+          "label": "Sort",
+          "added": "Date added",
+          "title": "Title",
+          "artist": "Artist",
+          "album": "Album",
+          "duration": "Duration",
+          "lyrics": "Lyrics",
+          "updated": "Changed"
+        },
+        "col": {
+          "title": "Title",
+          "album": "Album",
+          "lyrics": "Lyrics",
+          "voice": "Vocals",
+          "analysis": "Analysis",
+          "duration": "Duration",
+          "status": "Status"
+        },
+        "lyrics": {
+          "none": "No lyrics",
+          "plain": "Text only",
+          "synced": "Synced",
+          "words": "Word by word"
+        },
+        "stems": {
+          "none": "No stems",
+          "ready": "Stems ready",
+          "running": "Separating",
+          "failed": "Failed"
+        },
+        "analysis": {
+          "none": "No analysis",
+          "ready": "Analysed",
+          "running": "Analysing",
+          "failed": "Failed",
+          "stale": "Outdated"
+        },
+        "selection": {
+          "selected": "{count, plural, one {# selected} other {# selected}}",
+          "selectAll": "Select the {count} shown",
+          "clear": "Clear"
+        },
+        "stage": {
+          "align": "Re-align",
+          "refine": "Fix timing by voice",
+          "sync": "Sync by voice",
+          "transcribe": "Transcribe from voice",
+          "translate": "Translate again",
+          "separate": "Separate vocals",
+          "analysis": "Analyse again"
+        },
+        "stageShort": {
+          "align": "Align",
+          "refine": "Fix timing",
+          "sync": "Sync",
+          "transcribe": "Transcribe",
+          "translate": "Translate",
+          "separate": "Separate",
+          "analysis": "Analyse"
+        },
+        "desc": {
+          "align": "Puts every word back in place with the aligner, keeping the text.",
+          "refine": "Listens to the vocals and fixes each line's timing.",
+          "sync": "Adds timing to lyrics that only have text.",
+          "transcribe": "Writes the lyrics from the vocals. The current ones stay in previous versions.",
+          "separate": "Separates vocals and instrumental again (mel-band-roformer-oms).",
+          "analysis": "Measures energy, tempo and sections again.",
+          "translate": "Asks for a fresh translation."
+        },
+        "step": {
+          "queued": "Queued",
+          "voice": "Preparing vocals",
+          "waiting_voice": "Waiting for separated vocals",
+          "align": "Aligning",
+          "listen": "Listening to the vocals",
+          "retime": "Fixing the timing",
+          "save": "Saving",
+          "translate": "Translating",
+          "separating": "Separating"
+        },
+        "op": {
+          "done": "Done",
+          "failed": "Failed",
+          "running": "Running",
+          "queue": "{count} ahead in the queue",
+          "noChange": "No change: the aligner was not confident enough.",
+          "rejected": "The vocals contradicted the lyrics: they were removed and kept as rejected.",
+          "applied": "Timing fixed.",
+          "generated": "Lyrics written from the vocals ({count} lines).",
+          "syncedLines": "{count} lines timed.",
+          "translated": "New translation saved.",
+          "stale": "No news for a long time",
+          "failedGeneric": "Something went wrong. Try again in a moment."
+        },
+        "result": {
+          "started": "{count, plural, one {# request sent} other {# requests sent}}",
+          "skipped": "{count, plural, one {# skipped} other {# skipped}}: {reasons}",
+          "rateLimited": "Hourly limit reached. Try again later."
+        },
+        "reason": {
+          "no_lyrics": "no lyrics",
+          "no_audio": "no audio",
+          "already_synced": "already synced",
+          "not_found": "not found",
+          "rate_limited": "hourly limit"
+        },
+        "tab": {
+          "lyrics": "Lyrics",
+          "process": "Processing",
+          "details": "Details"
+        },
+        "pick": "Pick a song to see and fix everything derived from it.",
+        "close": "Close",
+        "editor": {
+          "play": "Play",
+          "pause": "Pause",
+          "fromLine": "Play from this line",
+          "stamp": "Stamp",
+          "stampHint": "Stamps the selected line with what is playing now and moves to the next",
+          "modeLines": "Lines",
+          "modeText": "Text",
+          "undo": "Undo",
+          "redo": "Redo",
+          "save": "Save",
+          "saved": "Lyrics saved",
+          "discard": "Discard",
+          "all": "All",
+          "line": "Line",
+          "missing": "{count, plural, one {# line has no time} other {# lines have no time}}. Stamp them, or remove all times to save plain text.",
+          "outOfOrder": "Some lines are out of order.",
+          "clearTimes": "Remove times",
+          "addLine": "Add line",
+          "deleteLine": "Delete line",
+          "noLyrics": "This song has no lyrics yet. Type or paste them here, or request them in Processing.",
+          "placeholder": "Type or paste the lyrics, one line per line",
+          "lowLine": "The aligner does not trust this line",
+          "offset": "{value} offset",
+          "bakeOffset": "Move the offset into the times",
+          "versions": "Previous versions",
+          "restore": "Restore",
+          "restoreOriginal": "Timing from before the voice fix",
+          "deleteLyrics": "Delete lyrics",
+          "deleteTitle": "Delete the lyrics?",
+          "deleteBody": "They stay in previous versions and can be restored.",
+          "conflict": "The lyrics changed meanwhile. The current version is open now.",
+          "restored": "Version restored",
+          "cleared": "Lyrics deleted",
+          "keys": "↑↓ line · Enter stamps · [ ] ±0.1 s (Shift ±1 s) · P plays from here · Space play/pause · ⌘S saves · ⌘Z undoes",
+          "unsaved": "Unsaved",
+          "now": "Now",
+          "otherSong": "Another song is playing. Play this one to stamp times.",
+          "time": "Time",
+          "text": "Text",
+          "noVersions": "No previous versions yet."
+        },
+        "reason2": {
+          "manual": "Before a manual edit",
+          "cleared": "Before deleting",
+          "restore": "Before restoring",
+          "transcribe": "Before transcribing",
+          "import": "Before searching again",
+          "reprocess": "Before reprocessing"
+        },
+        "rejectedVersion": "Rejected by the vocals",
+        "proc": {
+          "lyrics": "Lyrics",
+          "timing": "Timing",
+          "voice": "Vocal stems",
+          "translation": "Translations",
+          "analysis": "Analysis",
+          "lines": "{count, plural, one {# line} other {# lines}}",
+          "words": "{count} lines word by word",
+          "low": "{count, plural, one {# doubtful line} other {# doubtful lines}}",
+          "refined": "Timing fixed by voice",
+          "checked": "Checked by voice, unchanged",
+          "errorBefore": "Was {ms} ms off before the fix",
+          "rejected": "{count, plural, one {# lyrics rejected by the vocals} other {# lyrics rejected by the vocals}}",
+          "model": "Model {model}",
+          "noTranslations": "No saved translations",
+          "language": "Sung in {lang}",
+          "version": "Version {version}",
+          "miss": "Searched recently, nothing found",
+          "none": "Nothing yet",
+          "alignError": "The aligner could not: {error}",
+          "stemsMissing": "No vocal stems",
+          "history": "{count, plural, one {# previous version} other {# previous versions}}"
+        },
+        "marks": {
+          "transcribed": "Transcribed from voice",
+          "voiceSync": "Synced by voice",
+          "voiceRefine": "Fixed by voice",
+          "manual": "Edited by hand",
+          "generated": "Generated timing"
+        },
+        "details": {
+          "title": "Title",
+          "artists": "Artists",
+          "album": "Album",
+          "year": "Year",
+          "track": "Track",
+          "save": "Save",
+          "saved": "Details saved",
+          "more": "Artists and artwork",
+          "file": "File",
+          "duplicates": "{count, plural, one {# similar song in the library} other {# similar songs in the library}}",
+          "showDuplicates": "Show duplicates"
+        },
+        "issue": {
+          "noArtist": "No artist",
+          "noAlbum": "No album",
+          "noArtwork": "No artwork",
+          "filenameTitle": "Title looks like a file name"
+        },
+        "kbd": "j/k or ↑↓ move · Enter open · x select · f search · Esc clear",
+        "retry": "Try again"
+      }
     },
     "jam": {
       "hostBadge": "Host",
