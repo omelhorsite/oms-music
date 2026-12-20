@@ -7,7 +7,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { LYRICS_TRANSLATION_TARGETS } from "@/domain/lyrics";
 import type { Song } from "@/domain/song";
-import { useT } from "@/i18n";
+import { getLocale, useT } from "@/i18n";
 import { useTheme } from "@/theme/provider";
 import { RADIUS } from "@/theme/tokens";
 import { Icon, type IconName } from "@/ui";
@@ -29,7 +29,7 @@ export const relativeTime = (value: string | null | undefined): string | null =>
   if (ms == null) return null;
   const diff = (ms - Date.now()) / 1000;
   const abs = Math.abs(diff);
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  const rtf = new Intl.RelativeTimeFormat(getLocale(), { numeric: "auto" });
   if (abs < 60) return rtf.format(Math.round(diff), "second");
   if (abs < 3600) return rtf.format(Math.round(diff / 60), "minute");
   if (abs < 86400) return rtf.format(Math.round(diff / 3600), "hour");
@@ -71,7 +71,11 @@ export const OperationLine = ({ op }: { op: Operation }) => {
   // "[busy] Os transcritores…" traz o texto; os nomes internos não dizem nada.
   const error = op.error && /^\[\w+\]/.test(op.error) ? op.error.replace(/^\[\w+\]\s*/, "") : op.error ? tm("op.failedGeneric") : null;
   const label = running
-    ? [tm(`step.${op.step ?? "queued"}`), op.queue_position ? tm("op.queue", { count: op.queue_position }) : null]
+    ? [
+        // Um trabalho que já começou mas não diz o passo (a análise) está "em curso".
+        op.status === "processing" && (!op.step || op.step === "queued") ? tm("op.running") : tm(`step.${op.step ?? "queued"}`),
+        op.queue_position ? tm("op.queue", { count: op.queue_position }) : null,
+      ]
         .filter(Boolean)
         .join(" · ")
     : op.status === "failed"
