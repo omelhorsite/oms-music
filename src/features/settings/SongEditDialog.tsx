@@ -46,7 +46,7 @@ import {
 
 const DIALOG_KEY = "components.music.Settings.SongsTable.EditSongDialog";
 
-const ArtistChips = ({
+export const ArtistChips = ({
   chips,
   onChange,
 }: {

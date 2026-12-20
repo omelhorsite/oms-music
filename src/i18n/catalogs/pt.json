@@ -1204,7 +1204,239 @@
         "count": "{count, plural, one {# artista} other {# artistas}}",
         "noPhoto": "sem foto"
       },
-      "advanced": "Avançado"
+      "advanced": "Avançado",
+      "manage": {
+        "filters": {
+          "all": "Todas",
+          "noLyrics": "Sem letra",
+          "unsynced": "Sem tempos",
+          "lowConfidence": "Tempos duvidosos",
+          "rejected": "Letra recusada",
+          "noStems": "Sem voz separada",
+          "stemsFailed": "Separação falhada",
+          "noAnalysis": "Sem análise",
+          "duplicates": "Duplicados",
+          "metadata": "Metadados em falta",
+          "running": "Em curso",
+          "failedOps": "Falhou"
+        },
+        "sort": {
+          "label": "Ordenar",
+          "added": "Adicionadas",
+          "title": "Título",
+          "artist": "Artista",
+          "album": "Álbum",
+          "duration": "Duração",
+          "lyrics": "Letra",
+          "updated": "Alteradas"
+        },
+        "col": {
+          "title": "Título",
+          "album": "Álbum",
+          "lyrics": "Letra",
+          "voice": "Voz",
+          "analysis": "Análise",
+          "duration": "Duração",
+          "status": "Estado"
+        },
+        "lyrics": {
+          "none": "Sem letra",
+          "plain": "Só texto",
+          "synced": "Sincronizada",
+          "words": "Palavra a palavra"
+        },
+        "stems": {
+          "none": "Sem voz",
+          "ready": "Voz separada",
+          "running": "A separar",
+          "failed": "Falhou"
+        },
+        "analysis": {
+          "none": "Sem análise",
+          "ready": "Analisada",
+          "running": "A analisar",
+          "failed": "Falhou",
+          "stale": "Desactualizada"
+        },
+        "selection": {
+          "selected": "{count, plural, one {# seleccionada} other {# seleccionadas}}",
+          "selectAll": "Seleccionar as {count} visíveis",
+          "clear": "Limpar"
+        },
+        "stage": {
+          "align": "Alinhar outra vez",
+          "refine": "Acertar pela voz",
+          "sync": "Sincronizar pela voz",
+          "transcribe": "Transcrever pela voz",
+          "translate": "Traduzir de novo",
+          "separate": "Separar a voz",
+          "analysis": "Analisar outra vez"
+        },
+        "stageShort": {
+          "align": "Alinhar",
+          "refine": "Acertar",
+          "sync": "Sincronizar",
+          "transcribe": "Transcrever",
+          "translate": "Traduzir",
+          "separate": "Separar voz",
+          "analysis": "Analisar"
+        },
+        "desc": {
+          "align": "Volta a pôr cada palavra no sítio com o alinhador, sem mudar o texto.",
+          "refine": "Ouve a voz e corrige os tempos de cada linha.",
+          "sync": "Dá tempos a uma letra que só tem texto.",
+          "transcribe": "Escreve a letra a partir da voz. A de agora fica nas versões anteriores.",
+          "separate": "Separa outra vez a voz e o instrumental (mel-band-roformer-oms).",
+          "analysis": "Mede outra vez a energia, o andamento e as secções.",
+          "translate": "Pede uma tradução nova."
+        },
+        "step": {
+          "queued": "Na fila",
+          "voice": "A preparar a voz",
+          "waiting_voice": "À espera da voz separada",
+          "align": "A alinhar",
+          "listen": "A ouvir a voz",
+          "retime": "A acertar os tempos",
+          "save": "A guardar",
+          "translate": "A traduzir",
+          "separating": "A separar"
+        },
+        "op": {
+          "done": "Feito",
+          "failed": "Falhou",
+          "running": "Em curso",
+          "queue": "{count, plural, one {# à frente na fila} other {# à frente na fila}}",
+          "noChange": "Sem alterações: o alinhador não confiou o suficiente.",
+          "rejected": "A voz desmentiu a letra: saiu e ficou nas recusadas.",
+          "applied": "Tempos acertados.",
+          "generated": "Letra escrita a partir da voz ({count} linhas).",
+          "syncedLines": "{count} linhas com tempos.",
+          "translated": "Tradução nova guardada.",
+          "stale": "Sem notícias há muito tempo",
+          "failedGeneric": "Não correu bem. Tenta outra vez daqui a pouco."
+        },
+        "result": {
+          "started": "{count, plural, one {# pedido enviado} other {# pedidos enviados}}",
+          "skipped": "{count, plural, one {# não deu} other {# não deram}}: {reasons}",
+          "rateLimited": "Chegaste ao limite por hora. Tenta mais tarde."
+        },
+        "reason": {
+          "no_lyrics": "sem letra",
+          "no_audio": "sem áudio",
+          "already_synced": "já sincronizada",
+          "not_found": "não encontrada",
+          "rate_limited": "limite por hora"
+        },
+        "tab": {
+          "lyrics": "Letra",
+          "process": "Processamento",
+          "details": "Detalhes"
+        },
+        "pick": "Escolhe uma música para veres e corrigires tudo o que se deriva dela.",
+        "close": "Fechar",
+        "editor": {
+          "play": "Tocar",
+          "pause": "Pausa",
+          "fromLine": "Tocar desta linha",
+          "stamp": "Marcar",
+          "stampHint": "Marca a linha seleccionada com o tempo que se ouve agora e passa à seguinte",
+          "modeLines": "Linhas",
+          "modeText": "Texto",
+          "undo": "Desfazer",
+          "redo": "Refazer",
+          "save": "Guardar",
+          "saved": "Letra guardada",
+          "discard": "Descartar",
+          "all": "Tudo",
+          "line": "Linha",
+          "missing": "{count, plural, one {# linha sem tempo} other {# linhas sem tempo}}. Marca-as, ou tira os tempos todos para guardar só o texto.",
+          "outOfOrder": "Há linhas fora de ordem.",
+          "clearTimes": "Tirar os tempos",
+          "addLine": "Juntar linha",
+          "deleteLine": "Apagar linha",
+          "noLyrics": "Esta música ainda não tem letra. Escreve-a ou cola-a aqui, ou pede-a em Processamento.",
+          "placeholder": "Escreve ou cola a letra, uma linha por linha",
+          "lowLine": "O alinhador não confia nesta linha",
+          "offset": "Acerto de {value}",
+          "bakeOffset": "Passar o acerto para os tempos",
+          "versions": "Versões anteriores",
+          "restore": "Repor",
+          "restoreOriginal": "Tempos de antes do acerto pela voz",
+          "deleteLyrics": "Apagar a letra",
+          "deleteTitle": "Apagar a letra?",
+          "deleteBody": "Fica nas versões anteriores e podes repô-la.",
+          "conflict": "A letra mudou entretanto. Abri a versão de agora.",
+          "restored": "Versão reposta",
+          "cleared": "Letra apagada",
+          "keys": "↑↓ linha · Enter marca · [ ] ±0,1 s (Shift ±1 s) · P toca daqui · Espaço toca/pausa · ⌘S guarda · ⌘Z desfaz",
+          "unsaved": "Por guardar",
+          "now": "Agora",
+          "otherSong": "Está a tocar outra música. Toca esta para marcar os tempos.",
+          "time": "Tempo",
+          "text": "Texto",
+          "noVersions": "Ainda não há versões anteriores."
+        },
+        "reason2": {
+          "manual": "Antes de editar à mão",
+          "cleared": "Antes de apagar",
+          "restore": "Antes de repor",
+          "transcribe": "Antes de transcrever",
+          "import": "Antes de procurar de novo",
+          "reprocess": "Antes de reprocessar"
+        },
+        "rejectedVersion": "Recusada pela voz",
+        "proc": {
+          "lyrics": "Letra",
+          "timing": "Tempos",
+          "voice": "Voz separada",
+          "translation": "Traduções",
+          "analysis": "Análise",
+          "lines": "{count, plural, one {# linha} other {# linhas}}",
+          "words": "{count} linhas palavra a palavra",
+          "low": "{count, plural, one {# linha pouco fiável} other {# linhas pouco fiáveis}}",
+          "refined": "Acertada pela voz",
+          "checked": "Verificada pela voz, sem mudanças",
+          "errorBefore": "Desviava {ms} ms antes do acerto",
+          "rejected": "{count, plural, one {# letra recusada pela voz} other {# letras recusadas pela voz}}",
+          "model": "Modelo {model}",
+          "noTranslations": "Sem traduções guardadas",
+          "language": "Cantada em {lang}",
+          "version": "Versão {version}",
+          "miss": "Procurada há pouco, sem resultado",
+          "none": "Ainda nada",
+          "alignError": "O alinhador não conseguiu: {error}",
+          "stemsMissing": "Sem voz separada",
+          "history": "{count, plural, one {# versão anterior} other {# versões anteriores}}"
+        },
+        "marks": {
+          "transcribed": "Transcrita pela voz",
+          "voiceSync": "Sincronizada pela voz",
+          "voiceRefine": "Acertada pela voz",
+          "manual": "Editada à mão",
+          "generated": "Tempos gerados"
+        },
+        "details": {
+          "title": "Título",
+          "artists": "Artistas",
+          "album": "Álbum",
+          "year": "Ano",
+          "track": "Faixa",
+          "save": "Guardar",
+          "saved": "Detalhes guardados",
+          "more": "Artistas e capa",
+          "file": "Ficheiro",
+          "duplicates": "{count, plural, one {# parecida na biblioteca} other {# parecidas na biblioteca}}",
+          "showDuplicates": "Ver duplicados"
+        },
+        "issue": {
+          "noArtist": "Sem artista",
+          "noAlbum": "Sem álbum",
+          "noArtwork": "Sem capa",
+          "filenameTitle": "Título parece nome de ficheiro"
+        },
+        "kbd": "j/k ou ↑↓ mover · Enter abrir · x seleccionar · f procurar · Esc limpar",
+        "retry": "Tentar outra vez"
+      }
     },
     "jam": {
       "hostBadge": "Anfitrião",
